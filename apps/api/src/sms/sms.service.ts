@@ -546,7 +546,7 @@ export class SmsService {
     } else if (dto.targetType === 'BATCH') {
       if (!dto.batchId) throw new BadRequestException('Batch ID is required');
       const students = await this.prisma.student.findMany({
-        where: { tenantId, batchId: dto.batchId },
+        where: { tenantId, user: { tenantId }, batchId: dto.batchId, batch: { tenantId } },
         include: { user: { select: { phone: true } } },
       });
       phones = students
@@ -555,7 +555,7 @@ export class SmsService {
     } else if (dto.targetType === 'COURSE') {
       if (!dto.courseId) throw new BadRequestException('Course ID is required');
       const students = await this.prisma.student.findMany({
-        where: { tenantId, batch: { courseId: dto.courseId } },
+        where: { tenantId, user: { tenantId }, batch: { tenantId, courseId: dto.courseId, course: { tenantId } } },
         include: { user: { select: { phone: true } } },
       });
       phones = students
@@ -563,7 +563,7 @@ export class SmsService {
         .filter((p): p is string => Boolean(p));
     } else if (dto.targetType === 'ALL_STUDENTS') {
       const students = await this.prisma.student.findMany({
-        where: { tenantId, user: { isActive: true } },
+        where: { tenantId, user: { tenantId, isActive: true } },
         include: { user: { select: { phone: true } } },
       });
       phones = students
@@ -571,7 +571,7 @@ export class SmsService {
         .filter((p): p is string => Boolean(p));
     } else if (dto.targetType === 'ALL_STAFF') {
       const staff = await this.prisma.staffProfile.findMany({
-        where: { tenantId, isActive: true },
+        where: { tenantId, user: { tenantId }, isActive: true },
         include: { user: { select: { phone: true } } },
       });
       phones = staff
@@ -667,6 +667,11 @@ export class SmsService {
     link?: string;
   }) {
     try {
+      const recipient = await this.prisma.user.findFirst({
+        where: { id: params.userId, tenantId: params.tenantId },
+        select: { id: true },
+      });
+      if (!recipient) return null;
       return await this.prisma.notification.create({
         data: {
           tenantId: params.tenantId,
