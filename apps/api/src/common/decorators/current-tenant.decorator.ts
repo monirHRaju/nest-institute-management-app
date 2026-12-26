@@ -10,14 +10,11 @@ import type { TenantContext } from '../types/request.types';
  *   findAll(@CurrentTenant() tenant: TenantContext) { ... }
  *   findAll(@CurrentTenant('id') tenantId: string) { ... }
  *
- * Falls back to `request.user?.tenantId` when `data === 'id'` and no subdomain/header was provided.
+ * Only expose the context validated by TenantGuard.
  */
 export const CurrentTenant = createParamDecorator(
   (data: keyof TenantContext | undefined, ctx: ExecutionContext): unknown => {
     const request = ctx.switchToHttp().getRequest();
-    if (data === 'id') {
-      return request.tenant?.id ?? request.user?.tenantId;
-    }
     if (data) {
       return request.tenant?.[data];
     }

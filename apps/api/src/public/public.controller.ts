@@ -14,7 +14,7 @@ import {
   PublicResultLookupDto,
   PublicResultLookupSchema,
 } from '@repo/shared';
-import { Public } from '../common/decorators/public.decorator';
+import { PublicTenant } from '../common/decorators/public.decorator';
 import { CurrentTenant } from '../common/decorators/current-tenant.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
@@ -45,7 +45,7 @@ export class PublicController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('tenant-config')
-  @Public()
+  @PublicTenant()
   @ApiOperation({ summary: 'Get public configuration for the current tenant' })
   @ApiResponse({ status: 200, description: 'Tenant config retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Tenant not found' })
@@ -66,7 +66,7 @@ export class PublicController {
   }
 
   @Get('courses')
-  @Public()
+  @PublicTenant()
   @ApiOperation({ summary: 'Get public course catalog for the current tenant' })
   @ApiResponse({ status: 200, description: 'Courses retrieved successfully' })
   async getPublicCourses(@CurrentTenant() tenant: TenantContext | undefined) {
@@ -92,7 +92,7 @@ export class PublicController {
   }
 
   @Post('results/lookup')
-  @Public()
+  @PublicTenant()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Public result lookup using Student Code/ID + phone verification',
@@ -243,7 +243,7 @@ export class PublicController {
   }
 
   @Get('verify/student/:code')
-  @Public()
+  @PublicTenant()
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Verify student enrollment & report card authenticity by code',

@@ -17,7 +17,8 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { LoginSchema } from '@repo/shared';
+import { LoginSchema, Role } from '@repo/shared';
+import { Roles } from '../common/decorators/roles.decorator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -54,7 +55,7 @@ export class AuthController {
     }
     const { email, password } = result.data;
 
-    // Validate credentials (tenantId from TenantMiddleware, null for SUPER_ADMIN)
+    // Login remains outside protected tenant resolution.
     const tenantContext = (req as unknown as { tenant?: { id: string } }).tenant;
     const tenantId = tenantContext?.id ?? null;
 
@@ -156,6 +157,7 @@ export class AuthController {
    * Returns the current authenticated user's profile.
    */
   @Get('me')
+  @Roles(...Object.values(Role))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current user profile' })
   @ApiResponse({ status: 200, description: 'Current user profile' })

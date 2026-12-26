@@ -12,7 +12,7 @@ import { AuthService } from '../auth.service';
  * Tenant context:
  * - SUPER_ADMIN can log in without any tenant header.
  * - All other roles require x-tenant-slug or subdomain to be resolved first
- *   (TenantMiddleware already attached req.tenant before this strategy runs).
+ *   by the caller before this strategy runs.
  */
 @Injectable()
 export class LocalStrategy extends PassportStrategy(Strategy, 'local') {

@@ -1,16 +1,11 @@
-import {
-  MiddlewareConsumer,
-  Module,
-  NestModule,
-  RequestMethod,
-} from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './prisma/prisma.module';
-import { TenantMiddleware } from './common/middleware/tenant.middleware';
+import { TenantGuard } from './auth/guards/tenant.guard';
 import { TenantsModule } from './tenants/tenants.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
@@ -73,19 +68,7 @@ import { ReportsModule } from './reports/reports.module';
       provide: APP_GUARD,
       useClass: RolesGuard,    // checks @Roles() metadata, runs after JWT validation
     },
+    { provide: APP_GUARD, useClass: TenantGuard },
   ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply(TenantMiddleware)
-      .exclude(
-        { path: 'health', method: RequestMethod.GET },
-        // Auth routes excluded so SUPER_ADMIN can login without tenant header
-        { path: 'auth/(.*)', method: RequestMethod.ALL },
-        // SSLCommerz IPN webhook carries tenantId in body (value_a)
-        { path: 'fees/sslcommerz/ipn', method: RequestMethod.POST },
-      )
-      .forRoutes('*');
-  }
-}
+export class AppModule {}
