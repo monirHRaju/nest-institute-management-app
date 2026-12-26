@@ -75,7 +75,8 @@ export async function getTenantConfig(): Promise<TenantConfig | null> {
     const slug = await resolveTenantSlug();
     if (!slug) return null;
 
-    const response = await fetch(`${API_BASE_URL}/public/tenant-config`, {
+    // Include scope in the URL as well as the header. Tags only govern invalidation.
+    const response = await fetch(`${API_BASE_URL}/public/tenant-config?slug=${encodeURIComponent(slug)}`, {
       method: 'GET',
       headers: {
         'x-tenant-slug': slug,
@@ -89,7 +90,7 @@ export async function getTenantConfig(): Promise<TenantConfig | null> {
     }
 
     const json = await response.json();
-    return json.data as TenantConfig;
+    return json.data?.slug === slug ? (json.data as TenantConfig) : null;
   } catch (error) {
     console.error('Failed to fetch tenant config:', error);
     return null;

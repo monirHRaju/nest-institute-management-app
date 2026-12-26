@@ -38,3 +38,4 @@ jobs:
       - run: pnpm test
       - run: pnpm lint
       - run: pnpm build
+      - run: pnpm --filter @repo/public exec node --test test/tenant-cache.cjs

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   NotFoundException,
   Param,
   Post,
@@ -45,6 +46,7 @@ export class PublicController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('tenant-config')
+  @Header('Vary', 'Origin, X-Tenant-Slug')
   @PublicTenant()
   @ApiOperation({ summary: 'Get public configuration for the current tenant' })
   @ApiResponse({ status: 200, description: 'Tenant config retrieved successfully' })
@@ -66,6 +68,7 @@ export class PublicController {
   }
 
   @Get('courses')
+  @Header('Vary', 'Origin, X-Tenant-Slug')
   @PublicTenant()
   @ApiOperation({ summary: 'Get public course catalog for the current tenant' })
   @ApiResponse({ status: 200, description: 'Courses retrieved successfully' })
@@ -75,10 +78,14 @@ export class PublicController {
     }
 
     const courses = await this.prisma.course.findMany({
-      where: { tenantId: tenant.id },
+      where: {
+        tenantId: tenant.id,
+        OR: [{ categoryId: null }, { category: { tenantId: tenant.id } }],
+      },
       include: {
         category: true,
         batches: {
+          where: { tenantId: tenant.id },
           orderBy: { startDate: 'asc' },
         },
       },
@@ -92,6 +99,7 @@ export class PublicController {
   }
 
   @Post('results/lookup')
+  @Header('Cache-Control', 'private, no-store')
   @PublicTenant()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
@@ -110,6 +118,8 @@ export class PublicController {
     const student = await this.prisma.student.findFirst({
       where: {
         tenantId: tenant.id,
+        user: { tenantId: tenant.id },
+        AND: [{ OR: [{ batchId: null }, { batch: { tenantId: tenant.id, course: { tenantId: tenant.id } } }] }],
         OR: [
           { studentCode: { equals: identifier, mode: 'insensitive' } },
           { id: identifier },
@@ -151,6 +161,9 @@ export class PublicController {
         tenantId: tenant.id,
         studentId: student.id,
         exam: {
+          tenantId: tenant.id,
+          course: { tenantId: tenant.id },
+          batch: { tenantId: tenant.id },
           status: ExamStatus.PUBLISHED,
           ...(dto.term?.trim()
             ? { term: { contains: dto.term.trim(), mode: 'insensitive' } }
@@ -243,6 +256,7 @@ export class PublicController {
   }
 
   @Get('verify/student/:code')
+  @Header('Cache-Control', 'private, no-store')
   @PublicTenant()
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @ApiOperation({
@@ -260,6 +274,8 @@ export class PublicController {
     const student = await this.prisma.student.findFirst({
       where: {
         tenantId: tenant.id,
+        user: { tenantId: tenant.id },
+        AND: [{ OR: [{ batchId: null }, { batch: { tenantId: tenant.id, course: { tenantId: tenant.id } } }] }],
         OR: [
           { studentCode: { equals: cleanCode, mode: 'insensitive' } },
           { id: cleanCode },
