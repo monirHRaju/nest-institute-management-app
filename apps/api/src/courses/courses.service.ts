@@ -7,7 +7,16 @@ import { Prisma, withTenant } from '@repo/db';
 export class CoursesService {
   constructor(private prisma: PrismaService) {}
 
+  private async validateCategory(tenantId: string, categoryId?: string) {
+    if (categoryId === undefined) return;
+    const category = await this.prisma.category.findFirst({
+      where: { id: categoryId, tenantId }, select: { id: true },
+    });
+    if (!category) throw new NotFoundException('Category not found');
+  }
+
   async create(tenantId: string, createCourseDto: CreateCourseDto) {
+    await this.validateCategory(tenantId, createCourseDto.categoryId);
     return this.prisma.$transaction(async (tx) => {
       const course = await tx.course.create({
         data: withTenant(tenantId, createCourseDto),
@@ -41,7 +50,7 @@ export class CoursesService {
 
   async findAll(tenantId: string) {
     return this.prisma.course.findMany({
-      where: { tenantId },
+      where: { tenantId, OR: [{ categoryId: null }, { category: { tenantId } }] },
       include: { category: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -49,8 +58,8 @@ export class CoursesService {
 
   async findOne(tenantId: string, id: string) {
     const course = await this.prisma.course.findFirst({
-      where: { id, tenantId },
-      include: { category: true, batches: true },
+      where: { id, tenantId, OR: [{ categoryId: null }, { category: { tenantId } }] },
+      include: { category: true, batches: { where: { tenantId } } },
     });
     if (!course) throw new NotFoundException('Course not found');
     return course;
@@ -58,6 +67,7 @@ export class CoursesService {
 
   async update(tenantId: string, id: string, updateCourseDto: UpdateCourseDto) {
     await this.findOne(tenantId, id);
+    await this.validateCategory(tenantId, updateCourseDto.categoryId);
     return this.prisma.course.update({
       where: { id, tenantId },
       data: updateCourseDto,
