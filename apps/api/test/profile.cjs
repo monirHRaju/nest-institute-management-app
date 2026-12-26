@@ -151,6 +151,9 @@ test(
         );
         await require('./payments.cjs')(ctx, app, prisma, students[0], token);
       });
+      await t.test('module isolation', async (ctx) => {
+        await require('./isolation/index.cjs')(ctx, app, prisma, jwt, secret, tenants, students, users);
+      });
       await t.test('suspension blocks both public and protected requests', async () => {
         await prisma.tenant.update({ where: { id: a.id }, data: { status: 'SUSPENDED' } });
         await request(staff, studentPath(0), 403);
