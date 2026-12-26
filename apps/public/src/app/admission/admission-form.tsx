@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CreateAdmissionDto, CreateAdmissionSchema } from '@repo/shared';
+import type { CreateAdmissionDto } from '@repo/shared';
+import { CreateAdmissionSchema } from '@repo/shared';
 import type { PublicCourse } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';

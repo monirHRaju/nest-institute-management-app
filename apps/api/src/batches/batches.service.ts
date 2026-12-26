@@ -14,7 +14,7 @@ export class BatchesService {
   }
 
   async findAll(tenantId: string, user: any) {
-    let whereClause: any = { tenantId };
+    const whereClause: any = { tenantId };
     // If instructor, only return their own batches
     const instructorUserId = user?.userId ?? user?.id;
     if (user.role === Role.INSTRUCTOR) {
