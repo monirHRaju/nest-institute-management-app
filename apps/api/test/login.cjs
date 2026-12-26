@@ -44,11 +44,18 @@ module.exports = async function loginTests(t, app, prisma, [a, b], [staff, other
     });
     assert.equal(profile.statusCode, 200);
     assert.equal(profile.json().data.id, user.id);
-    const cookie = response.cookies.find((item) => item.name === 'refresh_token');
+    const cookie = response.cookies.find((item) => item.name === 'refresh_token' && item.value);
     assert.equal(cookie.httpOnly, true);
     return cookie.value;
   }
 
+  await t.test('refresh rotation and logout', async (ctx) => {
+    await require('./sessions.cjs')(ctx, app, prisma, {
+      email,
+      password: passwords[0],
+      tenantSlug: a.slug,
+    });
+  });
   await t.test('shared email resolves only in the selected institution', async () => {
     await login(0, ' ' + a.slug.toUpperCase() + ' ', 200);
     await login(1, b.slug, 200);

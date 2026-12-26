@@ -220,6 +220,8 @@ model User {
 
 model Session {
   id           String   @id @default(cuid())
+  // Root session ID for one login and all rotations. Null denotes a legacy session.
+  familyId     String?
   refreshToken String   @unique
   expiresAt    DateTime
   userAgent    String?
@@ -239,6 +241,7 @@ model Session {
   @@index([userId])
   @@index([tenantId])
   @@index([refreshToken])
+  @@index([familyId])
   @@map("sessions")
 }
 

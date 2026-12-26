@@ -25,7 +25,24 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/types/request.types';
 
 const REFRESH_TOKEN_COOKIE = 'refresh_token';
-const REFRESH_COOKIE_PATH = '/api/v1/auth/refresh';
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
+const LEGACY_COOKIE_PATH = REFRESH_COOKIE_PATH + '/refresh';
+
+function setSessionCookie(res: FastifyReply, token?: string) {
+  const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict' as const,
+  };
+  const current = { ...options, path: REFRESH_COOKIE_PATH };
+  if (token) {
+    res.setCookie(REFRESH_TOKEN_COOKIE, token, { ...current, maxAge: 7 * 24 * 60 * 60 });
+  } else {
+    res.clearCookie(REFRESH_TOKEN_COOKIE, current);
+  }
+  res.clearCookie(REFRESH_TOKEN_COOKIE, { ...options, path: LEGACY_COOKIE_PATH });
+  res.header('Cache-Control', 'no-store');
+}
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -67,14 +84,7 @@ export class AuthController {
       ipAddress,
     );
 
-    // Set HttpOnly refresh token cookie
-    res.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: REFRESH_COOKIE_PATH,
-      maxAge: 7 * 24 * 60 * 60, // 7 days in seconds
-    });
+    setSessionCookie(res, refreshToken);
 
     return {
       success: true,
@@ -113,14 +123,7 @@ export class AuthController {
 
     const { accessToken, refreshToken } = await this.authService.refreshToken(token);
 
-    // Rotate cookie
-    res.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: REFRESH_COOKIE_PATH,
-      maxAge: 7 * 24 * 60 * 60,
-    });
+    setSessionCookie(res, refreshToken);
 
     return { success: true, data: { accessToken } };
   }
@@ -142,7 +145,7 @@ export class AuthController {
       await this.authService.logout(token);
     }
 
-    res.clearCookie(REFRESH_TOKEN_COOKIE, { path: REFRESH_COOKIE_PATH });
+    setSessionCookie(res);
     return { success: true, message: 'Logged out successfully' };
   }
 

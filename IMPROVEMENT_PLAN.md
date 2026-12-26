@@ -3,7 +3,7 @@
 Phase 0 was run against `c642f16`. Phase 1 is on local branch `phase-1` at
 `85034e0`. Phase 2 is on `phase-2` at `ba7300a`. Phase 3 is implemented on
 `phase-3` with provider sandbox acceptance pending. Phase 4 is implemented on
-`phase-4`. Phases 5 and 6 are proposed.
+`phase-4`. Phase 5 is implemented on `phase-5`. Phase 6 is proposed.
 Keep each change independently reviewable. Include regression tests with each fix.
 Use synthetic institutions and a disposable PostgreSQL database for integration tests.
 
@@ -91,13 +91,31 @@ institution clients must supply a tenant slug. No schema change is required for 
 
 ## Phase 5 — Fix logout and refresh rotation
 
-- [ ] Scope the refresh cookie to cover refresh and logout. Clear the old path during
+- [x] Scope the refresh cookie to cover refresh and logout. Clear the old path during
   rollout and document whether existing sessions must sign in again.
-- [ ] Revoke the old session and create its replacement atomically. Exercise concurrent
+- [x] Revoke the old session and create its replacement atomically. Exercise concurrent
   refreshes and the admin client's retry behavior.
 
-**Done when** a cookie-aware client cannot refresh after logout, a used token fails,
-and two simultaneous refresh requests create at most one replacement session.
+**Verified locally** with 41 API tests and one admin client test. The suite covers
+cookie paths, concurrent rotation, rollback after a failed insert, logout racing a
+refresh, replay rejection, other-device access and client retries. Typecheck, lint
+and production build passed. The migration matched Prisma on disposable PostgreSQL 16.
+
+### Phase 5 rollout
+
+1. Back up the Phase 4 database. Apply `packages/db/prisma/phase5-sessions.sql` once
+   through the direct PostgreSQL connection before deploying the API. This standalone
+   script adds a nullable family ID and index. Skip it on fresh databases created
+   from the Phase 5 schema. Regenerate Prisma Client and build both apps.
+2. Drain old API instances before switching traffic. Legacy sessions have no family
+   ID and cannot refresh. Users sign in again when their current access token expires.
+   Login, successful rotation and logout clear the old refresh-only cookie path.
+   Logout removes browser credentials and revokes refresh access. A previously issued
+   bearer token remains valid until expiry (15 minutes by default).
+3. Verify login, refresh, logout and independent device sessions in staging. On rollback
+   pause authentication and revoke outstanding refresh sessions before routing to an
+   older API that does not check family IDs. Keep the additive column and index.
+   Require a fresh sign-in and retest cookie paths before reopening traffic.
 
 ## Phase 6 — Extend isolation coverage one module at a time
 

@@ -31,7 +31,8 @@
     "myCourses": "My Courses",
     "myFees": "My Fees",
     "profile": "Profile",
-    "logout": "Log out"
+    "logout": "Log out",
+    "logoutFailed": "Could not confirm sign-out. Please try again."
   },
   "fees": {
     "title": "Fees & Accounting",

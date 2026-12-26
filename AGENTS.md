@@ -1,6 +1,6 @@
 # Repository guide
 
-These conventions describe the `phase-4` branch. Check `git status --short` before editing.
+These conventions describe the `phase-5` branch. Check `git status --short` before editing.
 If source directories are missing, inspect the committed version with
 `git show HEAD:path/to/file` and preserve local deletions.
 
@@ -37,6 +37,13 @@ If source directories are missing, inspect the committed version with
 - Login uses Zod and bcryptjs. Admin reads the access cookie and sends a bearer JWT.
   Access tokens default to 15 minutes. Refresh uses an HttpOnly cookie and rotates
   a seven-day opaque token backed by a Session row.
+- Scope the HttpOnly refresh cookie to `/api/v1/auth`. Only the API should set or
+  clear it. The admin middleware cannot read this cookie on dashboard requests.
+  Browser requests share one pending refresh per tab and retry at most once.
+- Each sign-in creates a session family. Keep its root row until every replacement
+  expires. Rotation and logout lock that row in a PostgreSQL transaction. Revoke
+  the old token and insert its replacement atomically. Logout revokes the family,
+  leaving other sign-ins intact. Existing bearer tokens expire on their normal schedule.
 - Institution login sends `tenantSlug` with email and password to `POST /api/v1/auth/login`.
   The API also accepts `x-tenant-slug` or the API host subdomain. Selectors must agree.
   Unscoped requests only match a single platform administrator with no tenant.
@@ -81,6 +88,7 @@ For the full run use a disposable PostgreSQL 16 database named `institute_test` 
 parameters. In a dedicated test shell set `DATABASE_URL` and `DIRECT_URL` to that same
 disposable URL for `pnpm --filter @repo/db exec prisma db push --skip-generate`.
 Never run db push against a shared database. See `.github/workflows/ci.yml`.
+Admin tests compile the Axios client and use a mocked adapter to check retries and logout.
 The Fastify tests check signed profiles, student isolation, platform access, public
 lookup, password login, suspension, refresh scope and settlement with mocked provider
 responses. Real gateway confirmation is outside this fixture. Report which checks ran.

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import type { Prisma } from '@repo/db';
 import {
   Injectable,
   NotFoundException,
@@ -106,74 +108,79 @@ export class AuthService {
   }
 
   // ── 3. Refresh — rotate refresh token ───────────────────────────────────────
+  // Serialize refresh and logout on the root row, including requests using a spent token.
+  private async lockFamily(tx: Prisma.TransactionClient, token: string) {
+    const [root] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT root.id FROM "sessions" AS root
+      JOIN "sessions" AS member ON member."familyId" = root.id
+      WHERE member."refreshToken" = ${token} AND root."userId" = member."userId"
+      FOR UPDATE OF root
+    `;
+    return root?.id;
+  }
+
   async refreshToken(token: string): Promise<{ accessToken: string; refreshToken: string }> {
-    const session = await this.prisma.session.findUnique({
-      where: { refreshToken: token },
-      include: {
-        user: {
-          select: {
-            id: true,
-            email: true,
-            role: true,
-            tenantId: true,
-            tenant: { select: { status: true } },
-            firstName: true,
-            lastName: true,
-            isActive: true,
+    return this.prisma.$transaction(async (tx) => {
+      const familyId = await this.lockFamily(tx, token);
+      if (!familyId) throw new UnauthorizedException('Invalid or expired refresh token');
+      const session = await tx.session.findUnique({
+        where: { refreshToken: token },
+        include: {
+          user: {
+            select: {
+              id: true,
+              email: true,
+              role: true,
+              tenantId: true,
+              tenant: { select: { status: true } },
+              firstName: true,
+              lastName: true,
+              isActive: true,
+            },
           },
         },
-      },
+      });
+
+      if (!session || session.isRevoked || session.expiresAt <= new Date()) {
+        throw new UnauthorizedException('Invalid or expired refresh token');
+      }
+
+      const { user } = session;
+      if (
+        !user.isActive ||
+        session.tenantId !== user.tenantId ||
+        (user.role === Role.SUPER_ADMIN
+          ? user.tenantId !== null
+          : !user.tenant || user.tenant.status === 'SUSPENDED')
+      ) {
+        throw new UnauthorizedException('Invalid or expired refresh token');
+      }
+
+      const claimed = await tx.session.updateMany({
+        where: { id: session.id, familyId, isRevoked: false, expiresAt: { gt: new Date() } },
+        data: { isRevoked: true },
+      });
+      if (claimed.count !== 1) throw new UnauthorizedException('Invalid or expired refresh token');
+
+      const accessToken = this.generateAccessToken({ ...user, role: user.role as Role });
+      const refreshToken = await this.storeRefreshToken(
+        user.id, user.tenantId, session.userAgent ?? undefined, session.ipAddress ?? undefined,
+        tx, familyId,
+      );
+      return { accessToken, refreshToken };
     });
-
-    if (!session || session.isRevoked || session.expiresAt < new Date()) {
-      throw new UnauthorizedException('Invalid or expired refresh token');
-    }
-
-    const { user } = session;
-    if (
-      !user.isActive ||
-      session.tenantId !== user.tenantId ||
-      (user.role === Role.SUPER_ADMIN
-        ? user.tenantId !== null
-        : !user.tenant || user.tenant.status === 'SUSPENDED')
-    ) {
-      throw new UnauthorizedException('Invalid or expired refresh token');
-    }
-
-    // Revoke old session (rotation)
-    await this.prisma.session.update({
-      where: { id: session.id },
-      data: { isRevoked: true },
-    });
-
-    const validatedUser: ValidatedUser = {
-      id: session.user.id,
-      email: session.user.email,
-      firstName: session.user.firstName,
-      lastName: session.user.lastName,
-      role: session.user.role as Role,
-      tenantId: session.user.tenantId,
-    };
-
-    const accessToken = this.generateAccessToken(validatedUser);
-    const newRefreshToken = await this.storeRefreshToken(
-      validatedUser.id,
-      validatedUser.tenantId,
-    );
-
-    return { accessToken, refreshToken: newRefreshToken };
   }
 
   // ── 4. Logout — revoke session ───────────────────────────────────────────────
   async logout(refreshToken: string): Promise<void> {
-    await this.prisma.session
-      .update({
-        where: { refreshToken },
+    await this.prisma.$transaction(async (tx) => {
+      const familyId = await this.lockFamily(tx, refreshToken);
+      if (!familyId) return;
+      await tx.session.updateMany({
+        where: { familyId, isRevoked: false },
         data: { isRevoked: true },
-      })
-      .catch(() => {
-        // Session not found or already revoked — silently ignore
       });
+    });
   }
 
   // ── 5. Get current user profile ──────────────────────────────────────────────
@@ -221,14 +228,19 @@ export class AuthService {
     tenantId: string | null,
     userAgent?: string,
     ipAddress?: string,
+    db: Prisma.TransactionClient = this.prisma,
+    familyId?: string,
   ): Promise<string> {
+    const id = randomUUID();
     const token = nanoid(64);
     const expiresInDays = 7;
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + expiresInDays);
 
-    await this.prisma.session.create({
+    await db.session.create({
       data: {
+        id,
+        familyId: familyId ?? id,
         refreshToken: token,
         userId,
         tenantId,
