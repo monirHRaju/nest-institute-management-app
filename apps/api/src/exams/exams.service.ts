@@ -155,7 +155,7 @@ export class ExamsService {
       throw new BadRequestException('Tenant context is required');
     }
 
-    const where: any = { tenantId };
+    const where: any = { tenantId, course: { tenantId }, batch: { tenantId } };
     if (query.batchId) where.batchId = query.batchId;
     if (query.courseId) where.courseId = query.courseId;
     if (query.type) where.type = query.type;
@@ -163,7 +163,7 @@ export class ExamsService {
     if (query.term) where.term = { contains: query.term, mode: 'insensitive' };
 
     if (user.role === Role.INSTRUCTOR) {
-      where.batch = { instructorId: user.userId };
+      where.batch = { tenantId, instructorId: user.userId };
     }
 
     return this.prisma.exam.findMany({
@@ -174,14 +174,14 @@ export class ExamsService {
             id: true,
             name: true,
             instructorId: true,
-            _count: { select: { students: true } },
+            _count: { select: { students: { where: { tenantId } } } },
           },
         },
         course: {
           select: { id: true, name: true },
         },
         _count: {
-          select: { results: true },
+          select: { results: { where: { tenantId } } },
         },
       },
       orderBy: { date: 'desc' },
@@ -194,7 +194,7 @@ export class ExamsService {
     }
 
     const exam = await this.prisma.exam.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, course: { tenantId }, batch: { tenantId } },
       include: {
         batch: {
           include: {
@@ -205,7 +205,7 @@ export class ExamsService {
           },
         },
         course: true,
-        _count: { select: { results: true } },
+        _count: { select: { results: { where: { tenantId } } } },
       },
     });
 
@@ -243,6 +243,9 @@ export class ExamsService {
       throw new ForbiddenException('You can only create exams for your assigned batches');
     }
 
+    if (dto.courseId !== undefined && dto.courseId !== batch.courseId) {
+      throw new BadRequestException('Exam course must match the batch');
+    }
     if (dto.passMarks > dto.totalMarks) {
       throw new BadRequestException('Pass marks cannot exceed total marks');
     }
@@ -257,7 +260,7 @@ export class ExamsService {
         totalMarks: dto.totalMarks,
         passMarks: dto.passMarks,
         batchId: batch.id,
-        courseId: dto.courseId ?? batch.courseId,
+        courseId: batch.courseId,
         status: ExamStatus.DRAFT,
       },
       include: {
@@ -285,7 +288,7 @@ export class ExamsService {
     }
 
     return this.prisma.exam.update({
-      where: { id },
+      where: { id, tenantId },
       data: {
         ...(dto.name !== undefined ? { name: dto.name } : {}),
         ...(dto.type !== undefined ? { type: dto.type } : {}),
@@ -306,13 +309,13 @@ export class ExamsService {
     const exam = await this.findOne(tenantId, id, user);
 
     const updated = await this.prisma.exam.update({
-      where: { id },
+      where: { id, tenantId },
       data: { status: ExamStatus.PUBLISHED },
     });
 
     // Notify graded students via SMS (if EXAM_RESULT_PUBLISHED event is enabled) + in-app notification
     const results = await this.prisma.examResult.findMany({
-      where: { tenantId, examId: id },
+      where: { tenantId, examId: id, student: { tenantId, user: { tenantId } } },
       include: {
         student: {
           include: {
@@ -355,7 +358,7 @@ export class ExamsService {
 
   async remove(tenantId: string, id: string, user: AuthUser): Promise<any> {
     await this.findOne(tenantId, id, user);
-    await this.prisma.exam.delete({ where: { id } });
+    await this.prisma.exam.delete({ where: { id, tenantId } });
     return { deleted: true };
   }
 
@@ -414,6 +417,7 @@ export class ExamsService {
 
         return this.prisma.examResult.upsert({
           where: {
+            tenantId,
             examId_studentId: {
               examId,
               studentId: entry.studentId,
@@ -611,9 +615,9 @@ export class ExamsService {
       throw new ForbiddenException('Student is not in your assigned batch');
     }
 
-    const where: any = { tenantId, studentId };
+    const where: any = { tenantId, studentId, exam: { tenantId, course: { tenantId }, batch: { tenantId } } };
     if (user.role === Role.STUDENT) {
-      where.exam = { status: ExamStatus.PUBLISHED };
+      where.exam.status = ExamStatus.PUBLISHED;
     }
 
     const results = await this.prisma.examResult.findMany({
@@ -680,6 +684,9 @@ export class ExamsService {
       tenantId,
       studentId,
       exam: {
+        tenantId,
+        course: { tenantId },
+        batch: { tenantId },
         status: ExamStatus.PUBLISHED,
         ...(term ? { term } : {}),
       },
