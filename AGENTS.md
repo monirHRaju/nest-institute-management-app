@@ -1,6 +1,6 @@
 # Repository guide
 
-These conventions describe the `phase-5` branch. Check `git status --short` before editing.
+These conventions describe the `phase-6` branch. Check `git status --short` before editing.
 If source directories are missing, inspect the committed version with
 `git show HEAD:path/to/file` and preserve local deletions.
 
@@ -63,6 +63,10 @@ If source directories are missing, inspect the committed version with
   not automatically scope queries. Check reads, writes, aggregates and related IDs
   within the same tenant. In `packages/db/src/tenant-filter.ts`, `withTenant` sets
   the trusted tenant ID last. Validate all other fields independently.
+- Check both ends of every new relation. Include the tenant in mutation predicates,
+  nested collections, filtered counts and report queries. Select only required user
+  fields. Keep [the module audit](TENANT_ISOLATION.md) and the read-only relationship
+  check current when adding new tenant-owned links.
 
 ## Online fee payments
 
@@ -75,6 +79,11 @@ If source directories are missing, inspect the committed version with
   redirect never authorizes settlement. See [payment rollout](PAYMENTS.md).
 
 ## Verification
+
+Module tests in `apps/api/test/isolation` run with the PostgreSQL fixture. Exercise
+both a permitted request and a foreign identifier. Check persisted state after rejected
+writes. After building, run `pnpm --filter @repo/public exec node --test test/tenant-cache.cjs`
+to verify caching against the built Next.js portal and a local API stub.
 
 Run `pnpm db:generate` after the frozen install, then
 `pnpm typecheck`, `pnpm test`, `pnpm lint` and `pnpm build`. Turbo builds upstream

@@ -3,7 +3,7 @@
 Phase 0 was run against `c642f16`. Phase 1 is on local branch `phase-1` at
 `85034e0`. Phase 2 is on `phase-2` at `ba7300a`. Phase 3 is implemented on
 `phase-3` with provider sandbox acceptance pending. Phase 4 is implemented on
-`phase-4`. Phase 5 is implemented on `phase-5`. Phase 6 is proposed.
+`phase-4`. Phase 5 is implemented on `phase-5`. Phase 6 is implemented on `phase-6`.
 Keep each change independently reviewable. Include regression tests with each fix.
 Use synthetic institutions and a disposable PostgreSQL database for integration tests.
 
@@ -119,14 +119,16 @@ and production build passed. The migration matched Prisma on disposable PostgreS
 
 ## Phase 6 — Extend isolation coverage one module at a time
 
-- [ ] Start with students and admissions, then fees, payroll, reports and remaining
+- [x] Start with students and admissions, then fees, payroll, reports and remaining
   modules. Open a separate change for each module. Review reads, writes, linked
   records, aggregates and exports against the authorized tenant.
-- [ ] Add positive and negative integration cases for each module. Include public
+- [x] Add positive and negative integration cases for each module. Include public
   results and tenant-specific caching where applicable.
 
-**Done when** every reviewed module has a recorded scope decision and passing tests
-showing that another institution's records cannot be returned, linked or modified.
+**Verified locally** with 57 API tests, one admin test and one post-build portal cache
+test. See [the module audit](TENANT_ISOLATION.md) for the cases covered, deployment
+checks and limitations. No Phase 6 schema migration is required. Production data has
+not been checked. Hosted CI and Phase 3 provider acceptance remain outstanding.
 
 ## Delivery order and release checks
 
