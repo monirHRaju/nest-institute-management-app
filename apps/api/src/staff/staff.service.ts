@@ -33,7 +33,7 @@ export class StaffService {
       where.isActive = false;
     }
 
-    const userWhere: any = {};
+    const userWhere: any = { tenantId };
     if (query.role) {
       userWhere.role = query.role;
     }
@@ -50,9 +50,7 @@ export class StaffService {
       ];
     }
 
-    if (Object.keys(userWhere).length > 0) {
-      where.user = userWhere;
-    }
+    where.user = userWhere;
 
     return this.prisma.staffProfile.findMany({
       where,
@@ -104,7 +102,7 @@ export class StaffService {
             instructorBatches: {
               include: {
                 course: true,
-                _count: { select: { students: true } },
+                _count: { select: { students: { where: { tenantId } } } },
               },
             },
           },
@@ -129,7 +127,7 @@ export class StaffService {
     }
 
     const staff = await this.prisma.staffProfile.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, user: { tenantId } },
       include: {
         user: {
           select: {
@@ -144,7 +142,7 @@ export class StaffService {
             instructorBatches: {
               include: {
                 course: true,
-                _count: { select: { students: true } },
+                _count: { select: { students: { where: { tenantId } } } },
               },
             },
           },
@@ -176,7 +174,7 @@ export class StaffService {
       },
       include: {
         course: true,
-        _count: { select: { students: true } },
+        _count: { select: { students: { where: { tenantId } } } },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -247,7 +245,7 @@ export class StaffService {
     }
 
     const existing = await this.prisma.staffProfile.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, user: { tenantId } },
     });
     if (!existing) {
       throw new NotFoundException('Staff member not found');
@@ -263,7 +261,7 @@ export class StaffService {
 
       if (Object.keys(userData).length > 0) {
         await tx.user.update({
-          where: { id: existing.userId },
+          where: { id: existing.userId, tenantId },
           data: userData,
         });
       }
@@ -278,7 +276,7 @@ export class StaffService {
       if (dto.isActive !== undefined) profileData.isActive = dto.isActive;
 
       return tx.staffProfile.update({
-        where: { id },
+        where: { id, tenantId, user: { tenantId } },
         data: profileData,
         include: {
           user: {
@@ -304,7 +302,7 @@ export class StaffService {
     }
 
     const existing = await this.prisma.staffProfile.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, user: { tenantId } },
     });
     if (!existing) {
       throw new NotFoundException('Staff member not found');
@@ -312,12 +310,12 @@ export class StaffService {
 
     return this.prisma.$transaction(async (tx) => {
       await tx.user.update({
-        where: { id: existing.userId },
+        where: { id: existing.userId, tenantId },
         data: { isActive: false },
       });
 
       return tx.staffProfile.update({
-        where: { id },
+        where: { id, tenantId, user: { tenantId } },
         data: { isActive: false },
         include: {
           user: {
