@@ -157,6 +157,9 @@ export class AdmissionsService {
         where: { email: candidateEmail, tenantId },
       });
 
+      if (user && user.role !== Role.STUDENT) {
+        throw new BadRequestException('Email belongs to a non-student account');
+      }
       if (!user) {
         user = await tx.user.create({
           data: {
@@ -173,7 +176,7 @@ export class AdmissionsService {
 
       // Check if a Student profile already exists for this user
       const existingStudent = await tx.student.findUnique({
-        where: { userId: user.id },
+        where: { userId: user.id, tenantId },
       });
 
       const studentCount = await tx.student.count({ where: { tenantId } });
@@ -181,7 +184,7 @@ export class AdmissionsService {
 
       const student = existingStudent
         ? await tx.student.update({
-            where: { id: existingStudent.id },
+            where: { id: existingStudent.id, tenantId },
             data: {
               studentCode: existingStudent.studentCode || autoCode,
               batchId: dto.batchId || existingStudent.batchId,
@@ -195,7 +198,10 @@ export class AdmissionsService {
                 existingStudent.guardianPhone,
               address: application.address ?? existingStudent.address,
             },
-            include: { user: true, batch: true },
+            include: {
+              user: { select: { id: true, email: true, firstName: true, lastName: true, phone: true } },
+              batch: true,
+            },
           })
         : await tx.student.create({
             data: {
@@ -208,11 +214,14 @@ export class AdmissionsService {
                 dto.guardianPhone || application.guardianPhone || null,
               address: application.address || null,
             },
-            include: { user: true, batch: true },
+            include: {
+              user: { select: { id: true, email: true, firstName: true, lastName: true, phone: true } },
+              batch: true,
+            },
           });
 
       const updatedApplication = await tx.admissionApplication.update({
-        where: { id: application.id },
+        where: { id: application.id, tenantId },
         data: { status: 'APPROVED' },
         include: { course: true },
       });
@@ -307,7 +316,7 @@ export class AdmissionsService {
     }
 
     const updated = await this.prisma.admissionApplication.update({
-      where: { id },
+      where: { id, tenantId },
       data: { status: 'REJECTED' },
       include: { course: true },
     });
