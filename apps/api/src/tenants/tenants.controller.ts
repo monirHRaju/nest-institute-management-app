@@ -30,8 +30,6 @@ import {
 } from '@repo/shared';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentTenant } from '../common/decorators/current-tenant.decorator';
-import { CurrentUser } from '../common/decorators/current-user.decorator';
-import type { AuthUser } from '../common/types/request.types';
 import { TenantsService } from './tenants.service';
 import { TenantStatus } from '@repo/db';
 
@@ -54,10 +52,9 @@ export class TenantsController {
   @Roles(Role.TENANT_ADMIN, Role.STAFF)
   @ApiOperation({ summary: 'Get current tenant branding & public website themeConfig' })
   getMyBranding(
-    @CurrentTenant('id') tenantId: string | undefined,
-    @CurrentUser() user: AuthUser,
+    @CurrentTenant('id') tenantId: string,
   ) {
-    return this.tenantsService.getMyBranding(tenantId || user.tenantId || '');
+    return this.tenantsService.getMyBranding(tenantId);
   }
 
   // PUT /api/v1/tenants/me/branding (Tenant Admin)
@@ -65,15 +62,11 @@ export class TenantsController {
   @Roles(Role.TENANT_ADMIN)
   @ApiOperation({ summary: 'Update current tenant branding & public website themeConfig' })
   updateMyBranding(
-    @CurrentTenant('id') tenantId: string | undefined,
-    @CurrentUser() user: AuthUser,
+    @CurrentTenant('id') tenantId: string,
     @Body(new ZodValidationPipe(UpdateTenantBrandingSchema))
     dto: UpdateTenantBrandingDto,
   ) {
-    return this.tenantsService.updateMyBranding(
-      tenantId || user.tenantId || '',
-      dto,
-    );
+    return this.tenantsService.updateMyBranding(tenantId, dto);
   }
 
   // POST /api/v1/tenants
