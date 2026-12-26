@@ -26,6 +26,7 @@ export const TENANT_SCOPED_MODELS = [
   'StudentFeeAssignment',
   'FeeInvoice',
   'Payment',
+  'PaymentCheckout',
   'Expense',
   'SmsReminderLog',
   'StaffProfile',
@@ -54,7 +55,7 @@ export function withTenant<T extends Record<string, unknown>>(
   tenantId: string,
   extra?: T,
 ): T & { tenantId: string } {
-  return { tenantId, ...(extra ?? {}) } as T & { tenantId: string };
+  return { ...(extra ?? {}), tenantId } as T & { tenantId: string };
 }
 
 /**

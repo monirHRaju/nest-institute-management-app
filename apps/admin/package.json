@@ -8,6 +8,7 @@
     "start": "next start -p 3000",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "tsc src/lib/api.ts --outDir dist/test --target ES2022 --module commonjs --esModuleInterop --skipLibCheck && node --test test/session.cjs",
     "clean": "rimraf .next"
   },
   "dependencies": {

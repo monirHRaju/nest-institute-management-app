@@ -30,12 +30,15 @@ export class ReportsService {
     const exams = await this.prisma.exam.findMany({
       where: {
         tenantId,
+        batch: { tenantId },
+        course: { tenantId },
         ...(batchId ? { batchId } : {}),
       },
       include: {
         batch: { select: { id: true, name: true } },
         course: { select: { id: true, name: true } },
         results: {
+          where: { tenantId, student: { tenantId, user: { tenantId } } },
           include: {
             student: {
               include: {
@@ -130,12 +133,15 @@ export class ReportsService {
     const students = await this.prisma.student.findMany({
       where: {
         tenantId,
+        user: { tenantId },
+        OR: [{ batchId: null }, { batch: { tenantId } }],
         ...(batchId ? { batchId } : {}),
       },
       include: {
         user: { select: { firstName: true, lastName: true, phone: true } },
         batch: { select: { id: true, name: true } },
         attendanceRecords: {
+          where: { tenantId },
           select: { status: true },
         },
       },
@@ -214,11 +220,12 @@ export class ReportsService {
         where: { tenantId },
         include: {
           batches: {
+            where: { tenantId },
             include: {
-              _count: { select: { students: true } },
+              _count: { select: { students: { where: { tenantId } } } },
             },
           },
-          _count: { select: { admissionApplications: true } },
+          _count: { select: { admissionApplications: { where: { tenantId } } } },
         },
       }),
     ]);
@@ -267,7 +274,7 @@ export class ReportsService {
 
     const targetYear = year || new Date().getFullYear();
     const payrolls = await this.prisma.payroll.findMany({
-      where: { tenantId, year: targetYear },
+      where: { tenantId, year: targetYear, staff: { tenantId, user: { tenantId } } },
       include: {
         staff: {
           include: {

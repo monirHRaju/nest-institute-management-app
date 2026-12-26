@@ -2,7 +2,7 @@ import type { TenantStatus, TenantPlan } from '@repo/db';
 import type { Role } from '@repo/shared';
 
 /**
- * Resolved tenant object attached to the request by TenantMiddleware.
+ * Resolved tenant object attached to the Fastify request by TenantGuard.
  */
 export interface TenantContext {
   id: string;
@@ -25,7 +25,6 @@ export interface AuthUser {
 
 /**
  * Extended request interface with our custom tenant + auth fields.
- * NestJS middleware receives this as the `req` argument.
  */
 export interface AppRequest {
   headers: Record<string, string | string[] | undefined>;

@@ -18,6 +18,15 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { SmsService } from '../sms/sms.service';
 import type { AuthUser } from '../common/types/request.types';
+import type { Prisma } from '@repo/db';
+
+function payrollScope(tenantId: string) {
+  return {
+    tenantId,
+    staff: { tenantId, user: { tenantId } },
+    OR: [{ expenseId: null }, { expense: { tenantId } }],
+  };
+}
 
 export function computeNetSalary(
   baseAmount: number,
@@ -52,10 +61,14 @@ export class PayrollService {
       throw new BadRequestException('Tenant context is required');
     }
 
-    const where: any = { tenantId };
+    const where: Prisma.PayrollWhereInput = payrollScope(tenantId);
     if (query.month) where.month = Number(query.month);
     if (query.year) where.year = Number(query.year);
-    if (query.status) where.status = query.status;
+    if (query.status) {
+      const status = Object.values(PayrollStatus).find((value) => value === query.status);
+      if (!status) throw new BadRequestException('Invalid payroll status');
+      where.status = status;
+    }
 
     if (user.role === Role.STAFF || user.role === Role.INSTRUCTOR) {
       const ownProfile = await this.prisma.staffProfile.findFirst({
@@ -104,7 +117,7 @@ export class PayrollService {
     }
 
     const activeStaff = await this.prisma.staffProfile.findMany({
-      where: { tenantId, isActive: true },
+      where: { tenantId, user: { tenantId }, isActive: true },
     });
 
     if (activeStaff.length === 0) {
@@ -171,7 +184,7 @@ export class PayrollService {
     }
 
     const existing = await this.prisma.payroll.findFirst({
-      where: { id, tenantId },
+      where: { id, ...payrollScope(tenantId) },
     });
     if (!existing) {
       throw new NotFoundException('Payroll record not found');
@@ -193,7 +206,7 @@ export class PayrollService {
     );
 
     return this.prisma.payroll.update({
-      where: { id },
+      where: { id, ...payrollScope(tenantId) },
       data: {
         allowances,
         deductions,
@@ -225,7 +238,7 @@ export class PayrollService {
     }
 
     const existing = await this.prisma.payroll.findFirst({
-      where: { id, tenantId },
+      where: { id, ...payrollScope(tenantId) },
     });
     if (!existing) {
       throw new NotFoundException('Payroll record not found');
@@ -235,7 +248,7 @@ export class PayrollService {
     }
 
     return this.prisma.payroll.update({
-      where: { id },
+      where: { id, tenantId },
       data: { status: PayrollStatus.APPROVED },
     });
   }
@@ -247,7 +260,7 @@ export class PayrollService {
 
     const result = await this.prisma.payroll.updateMany({
       where: {
-        tenantId,
+        ...payrollScope(tenantId),
         id: { in: ids },
         status: PayrollStatus.DRAFT,
       },
@@ -268,7 +281,7 @@ export class PayrollService {
     }
 
     const existing = await this.prisma.payroll.findFirst({
-      where: { id, tenantId },
+      where: { id, ...payrollScope(tenantId) },
       include: {
         staff: {
           include: {
@@ -311,7 +324,7 @@ export class PayrollService {
       });
 
       return tx.payroll.update({
-        where: { id },
+        where: { id, tenantId },
         data: {
           status: PayrollStatus.PAID,
           paidAt,
@@ -369,7 +382,7 @@ export class PayrollService {
 
     const payrolls = await this.prisma.payroll.findMany({
       where: {
-        tenantId,
+        ...payrollScope(tenantId),
         id: { in: dto.ids },
         status: PayrollStatus.APPROVED,
       },
@@ -412,7 +425,7 @@ export class PayrollService {
         });
 
         await tx.payroll.update({
-          where: { id: p.id },
+          where: { id: p.id, tenantId },
           data: {
             status: PayrollStatus.PAID,
             paidAt,
@@ -432,7 +445,7 @@ export class PayrollService {
     }
 
     const payroll = await this.prisma.payroll.findFirst({
-      where: { id, tenantId },
+      where: { id, ...payrollScope(tenantId) },
       include: {
         tenant: {
           select: {

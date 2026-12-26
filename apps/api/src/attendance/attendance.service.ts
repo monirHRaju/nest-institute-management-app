@@ -155,12 +155,21 @@ export class AttendanceService {
       throw new ForbiddenException('You can only mark attendance for your own batches');
     }
 
+    const studentIds = [...new Set(dto.records.map((entry) => entry.studentId))];
+    const enrolled = await this.prisma.student.count({
+      where: { tenantId, batchId: dto.batchId, id: { in: studentIds } },
+    });
+    if (enrolled !== studentIds.length || studentIds.length !== dto.records.length) {
+      throw new BadRequestException('Attendance must list each enrolled student at most once');
+    }
+
     const sessionDate = this.normalizeDate(dto.date);
 
     const saved = await this.prisma.$transaction(
       dto.records.map((entry) =>
         this.prisma.attendanceRecord.upsert({
           where: {
+            tenantId,
             studentId_batchId_date: {
               studentId: entry.studentId,
               batchId: dto.batchId,
@@ -191,7 +200,7 @@ export class AttendanceService {
 
     if (absentIds.length > 0 && this.smsService) {
       const absentStudents = await this.prisma.student.findMany({
-        where: { tenantId, id: { in: absentIds } },
+        where: { tenantId, user: { tenantId }, id: { in: absentIds } },
         include: {
           user: { select: { firstName: true, lastName: true, phone: true } },
           tenant: { select: { name: true } },
@@ -255,7 +264,7 @@ export class AttendanceService {
     }
 
     const records = await this.prisma.attendanceRecord.findMany({
-      where: { studentId, tenantId },
+      where: { studentId, tenantId, batch: { tenantId, course: { tenantId } } },
       include: {
         batch: { include: { course: true } },
       },
@@ -292,7 +301,7 @@ export class AttendanceService {
     }
 
     const records = await this.prisma.attendanceRecord.findMany({
-      where: { studentId: student.id, tenantId },
+      where: { studentId: student.id, tenantId, batch: { tenantId, course: { tenantId } } },
       include: {
         batch: { include: { course: true } },
       },

@@ -33,80 +33,72 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
-let isRefreshing = false;
-let failedQueue: Array<{ resolve: (value?: unknown) => void; reject: (reason?: any) => void }> = [];
+let pendingRefresh: Promise<string> | undefined;
+let signingOut = false;
 
-const processQueue = (error: any, token: string | null = null) => {
-  failedQueue.forEach((prom) => {
-    if (error) {
-      prom.reject(error);
-    } else {
-      prom.resolve(token);
+function clearAccessToken() {
+  document.cookie = 'access_token=; path=/; max-age=0; SameSite=Strict';
+}
+
+async function refreshAccess() {
+  try {
+    const response = await axios.post(
+      `${API_BASE_URL}/auth/refresh`,
+      {},
+      { withCredentials: true, timeout: 15000 },
+    );
+    const token: string = response.data.data.accessToken;
+    if (!signingOut) {
+      document.cookie = `access_token=${token}; path=/; max-age=900; SameSite=Strict`;
     }
-  });
-  failedQueue = [];
-};
+    return token;
+  } catch (error) {
+    if (!signingOut && axios.isAxiosError(error) && error.response?.status === 401) {
+      clearAccessToken();
+      window.location.replace('/login');
+    }
+    throw error;
+  } finally {
+    pendingRefresh = undefined;
+  }
+}
 
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    const originalRequest = error.config;
-
-    // If it's 401 and we haven't already retried
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      if (isRefreshing) {
-        return new Promise(function (resolve, reject) {
-          failedQueue.push({ resolve, reject });
-        })
-          .then((token) => {
-            originalRequest.headers['Authorization'] = 'Bearer ' + token;
-            return apiClient(originalRequest);
-          })
-          .catch((err) => {
-            return Promise.reject(err);
-          });
-      }
-
-      originalRequest._retry = true;
-      isRefreshing = true;
-
-      try {
-        // Attempt to refresh the token using the httpOnly refresh_token cookie
-        const { data } = await axios.post(
-          `${API_BASE_URL}/auth/refresh`,
-          {},
-          { withCredentials: true },
-        );
-
-        const newAccessToken = data.data.accessToken;
-
-        // Save new access token to cookie
-        if (typeof document !== 'undefined') {
-          // Set cookie for client side (max age 15 mins)
-          document.cookie = `access_token=${newAccessToken}; path=/; max-age=900; SameSite=Strict`;
-        }
-
-        apiClient.defaults.headers.common['Authorization'] = `Bearer ${newAccessToken}`;
-        originalRequest.headers['Authorization'] = `Bearer ${newAccessToken}`;
-
-        processQueue(null, newAccessToken);
-        return apiClient(originalRequest);
-      } catch (err) {
-        processQueue(err, null);
-        // If refresh fails, clear the access token and redirect to login
-        if (typeof document !== 'undefined') {
-          document.cookie = 'access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
-          window.location.href = '/login';
-        }
-        return Promise.reject(err);
-      } finally {
-        isRefreshing = false;
-      }
+    const request = error.config;
+    if (
+      typeof document === 'undefined' ||
+      signingOut ||
+      error.response?.status !== 401 ||
+      !request ||
+      request._retry ||
+      ['/auth/login', '/auth/logout', '/auth/refresh'].includes(request.url)
+    ) {
+      throw error;
     }
 
-    return Promise.reject(error);
+    // Every waiter gets at most one retry, including those joining a refresh in progress.
+    request._retry = true;
+    const token = await (pendingRefresh ??= refreshAccess());
+    if (signingOut) throw error;
+    request.headers.Authorization = `Bearer ${token}`;
+    return apiClient(request);
   },
 );
+
+export async function logout() {
+  signingOut = true;
+  try {
+    // Let the browser receive a rotating cookie before sending the logout request.
+    await pendingRefresh?.catch(() => undefined);
+    await apiClient.post('/auth/logout', {}, { timeout: 15000 });
+    clearAccessToken();
+  } catch (error) {
+    signingOut = false;
+    throw error;
+  }
+}
 
 export async function get<T>(url: string, config = {}): Promise<T> {
   const response = await apiClient.get<T>(url, config);

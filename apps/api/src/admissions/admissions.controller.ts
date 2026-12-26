@@ -16,7 +16,7 @@ import {
   Role,
 } from '@repo/shared';
 import { AdmissionsService } from './admissions.service';
-import { Public } from '../common/decorators/public.decorator';
+import { PublicTenant } from '../common/decorators/public.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
 import { CurrentTenant } from '../common/decorators/current-tenant.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
@@ -32,7 +32,7 @@ export class AdmissionsController {
    * POST /api/v1/public/admission
    */
   @Post('public/admission')
-  @Public()
+  @PublicTenant()
   @ApiOperation({ summary: 'Submit a public admission application' })
   createPublicApplication(
     @CurrentTenant() tenant: TenantContext | undefined,

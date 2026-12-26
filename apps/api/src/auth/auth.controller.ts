@@ -17,14 +17,32 @@ import {
   ApiBody,
 } from '@nestjs/swagger';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { LoginSchema } from '@repo/shared';
+import { LoginSchema, Role } from '@repo/shared';
+import { Roles } from '../common/decorators/roles.decorator';
 import { AuthService } from './auth.service';
 import { Public } from '../common/decorators/public.decorator';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import type { AuthUser } from '../common/types/request.types';
 
 const REFRESH_TOKEN_COOKIE = 'refresh_token';
-const REFRESH_COOKIE_PATH = '/api/v1/auth/refresh';
+const REFRESH_COOKIE_PATH = '/api/v1/auth';
+const LEGACY_COOKIE_PATH = REFRESH_COOKIE_PATH + '/refresh';
+
+function setSessionCookie(res: FastifyReply, token?: string) {
+  const options = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict' as const,
+  };
+  const current = { ...options, path: REFRESH_COOKIE_PATH };
+  if (token) {
+    res.setCookie(REFRESH_TOKEN_COOKIE, token, { ...current, maxAge: 7 * 24 * 60 * 60 });
+  } else {
+    res.clearCookie(REFRESH_TOKEN_COOKIE, current);
+  }
+  res.clearCookie(REFRESH_TOKEN_COOKIE, { ...options, path: LEGACY_COOKIE_PATH });
+  res.header('Cache-Control', 'no-store');
+}
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -38,8 +56,8 @@ export class AuthController {
   @Post('login')
   @Public()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login with email + password' })
-  @ApiBody({ schema: { example: { email: 'admin@mtech.com', password: 'Admin123!' } } })
+  @ApiOperation({ summary: 'Sign in to an institution or omit tenant scope for platform access' })
+  @ApiBody({ schema: { example: { tenantSlug: 'mtech', email: 'admin@example.com', password: 'example' } } })
   @ApiResponse({ status: 200, description: 'Login successful, returns accessToken' })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   async login(
@@ -52,13 +70,7 @@ export class AuthController {
     if (!result.success) {
       throw new UnauthorizedException('Invalid request body');
     }
-    const { email, password } = result.data;
-
-    // Validate credentials (tenantId from TenantMiddleware, null for SUPER_ADMIN)
-    const tenantContext = (req as unknown as { tenant?: { id: string } }).tenant;
-    const tenantId = tenantContext?.id ?? null;
-
-    const user = await this.authService.validateCredentials(email, password, tenantId);
+    const user = await this.authService.validateCredentials(result.data, req);
     if (!user) {
       throw new UnauthorizedException('Invalid email or password');
     }
@@ -72,14 +84,7 @@ export class AuthController {
       ipAddress,
     );
 
-    // Set HttpOnly refresh token cookie
-    res.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: REFRESH_COOKIE_PATH,
-      maxAge: 7 * 24 * 60 * 60, // 7 days in seconds
-    });
+    setSessionCookie(res, refreshToken);
 
     return {
       success: true,
@@ -118,14 +123,7 @@ export class AuthController {
 
     const { accessToken, refreshToken } = await this.authService.refreshToken(token);
 
-    // Rotate cookie
-    res.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'strict',
-      path: REFRESH_COOKIE_PATH,
-      maxAge: 7 * 24 * 60 * 60,
-    });
+    setSessionCookie(res, refreshToken);
 
     return { success: true, data: { accessToken } };
   }
@@ -147,7 +145,7 @@ export class AuthController {
       await this.authService.logout(token);
     }
 
-    res.clearCookie(REFRESH_TOKEN_COOKIE, { path: REFRESH_COOKIE_PATH });
+    setSessionCookie(res);
     return { success: true, message: 'Logged out successfully' };
   }
 
@@ -156,6 +154,7 @@ export class AuthController {
    * Returns the current authenticated user's profile.
    */
   @Get('me')
+  @Roles(...Object.values(Role))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Get current user profile' })
   @ApiResponse({ status: 200, description: 'Current user profile' })

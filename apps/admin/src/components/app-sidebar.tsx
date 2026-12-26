@@ -35,23 +35,24 @@ import {
   SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useAuth } from '@/hooks/use-auth';
-import { apiClient } from '@/lib/api';
-import { useRouter } from 'next/navigation';
+import { logout } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 
 export function AppSidebar() {
   const t = useTranslations('nav');
   const pathname = usePathname();
   const { user, isLoading } = useAuth();
-  const router = useRouter();
+  const queryClient = useQueryClient();
 
   const handleLogout = async () => {
     try {
-      await apiClient.post('/auth/logout');
-    } catch (e) {
-      // ignore
+      await logout();
+      queryClient.clear();
+      window.location.replace('/login');
+    } catch {
+      toast.error(t('logoutFailed'));
     }
-    document.cookie = 'access_token=; path=/; expires=Thu, 01 Jan 1970 00:00:01 GMT';
-    router.push('/login');
   };
 
   // Define nav items based on role

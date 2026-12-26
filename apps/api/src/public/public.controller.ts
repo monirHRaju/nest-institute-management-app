@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   NotFoundException,
   Param,
   Post,
@@ -14,7 +15,7 @@ import {
   PublicResultLookupDto,
   PublicResultLookupSchema,
 } from '@repo/shared';
-import { Public } from '../common/decorators/public.decorator';
+import { PublicTenant } from '../common/decorators/public.decorator';
 import { CurrentTenant } from '../common/decorators/current-tenant.decorator';
 import { ZodValidationPipe } from '../common/pipes/zod-validation.pipe';
 import { PrismaService } from '../prisma/prisma.service';
@@ -45,7 +46,8 @@ export class PublicController {
   constructor(private readonly prisma: PrismaService) {}
 
   @Get('tenant-config')
-  @Public()
+  @Header('Vary', 'Origin, X-Tenant-Slug')
+  @PublicTenant()
   @ApiOperation({ summary: 'Get public configuration for the current tenant' })
   @ApiResponse({ status: 200, description: 'Tenant config retrieved successfully' })
   @ApiResponse({ status: 404, description: 'Tenant not found' })
@@ -66,7 +68,8 @@ export class PublicController {
   }
 
   @Get('courses')
-  @Public()
+  @Header('Vary', 'Origin, X-Tenant-Slug')
+  @PublicTenant()
   @ApiOperation({ summary: 'Get public course catalog for the current tenant' })
   @ApiResponse({ status: 200, description: 'Courses retrieved successfully' })
   async getPublicCourses(@CurrentTenant() tenant: TenantContext | undefined) {
@@ -75,10 +78,14 @@ export class PublicController {
     }
 
     const courses = await this.prisma.course.findMany({
-      where: { tenantId: tenant.id },
+      where: {
+        tenantId: tenant.id,
+        OR: [{ categoryId: null }, { category: { tenantId: tenant.id } }],
+      },
       include: {
         category: true,
         batches: {
+          where: { tenantId: tenant.id },
           orderBy: { startDate: 'asc' },
         },
       },
@@ -92,7 +99,8 @@ export class PublicController {
   }
 
   @Post('results/lookup')
-  @Public()
+  @Header('Cache-Control', 'private, no-store')
+  @PublicTenant()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Public result lookup using Student Code/ID + phone verification',
@@ -110,6 +118,8 @@ export class PublicController {
     const student = await this.prisma.student.findFirst({
       where: {
         tenantId: tenant.id,
+        user: { tenantId: tenant.id },
+        AND: [{ OR: [{ batchId: null }, { batch: { tenantId: tenant.id, course: { tenantId: tenant.id } } }] }],
         OR: [
           { studentCode: { equals: identifier, mode: 'insensitive' } },
           { id: identifier },
@@ -151,6 +161,9 @@ export class PublicController {
         tenantId: tenant.id,
         studentId: student.id,
         exam: {
+          tenantId: tenant.id,
+          course: { tenantId: tenant.id },
+          batch: { tenantId: tenant.id },
           status: ExamStatus.PUBLISHED,
           ...(dto.term?.trim()
             ? { term: { contains: dto.term.trim(), mode: 'insensitive' } }
@@ -243,7 +256,8 @@ export class PublicController {
   }
 
   @Get('verify/student/:code')
-  @Public()
+  @Header('Cache-Control', 'private, no-store')
+  @PublicTenant()
   @Throttle({ default: { limit: 15, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Verify student enrollment & report card authenticity by code',
@@ -260,6 +274,8 @@ export class PublicController {
     const student = await this.prisma.student.findFirst({
       where: {
         tenantId: tenant.id,
+        user: { tenantId: tenant.id },
+        AND: [{ OR: [{ batchId: null }, { batch: { tenantId: tenant.id, course: { tenantId: tenant.id } } }] }],
         OR: [
           { studentCode: { equals: cleanCode, mode: 'insensitive' } },
           { id: cleanCode },

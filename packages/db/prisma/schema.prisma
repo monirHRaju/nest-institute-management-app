@@ -220,6 +220,8 @@ model User {
 
 model Session {
   id           String   @id @default(cuid())
+  // Root session ID for one login and all rotations. Null denotes a legacy session.
+  familyId     String?
   refreshToken String   @unique
   expiresAt    DateTime
   userAgent    String?
@@ -239,6 +241,7 @@ model Session {
   @@index([userId])
   @@index([tenantId])
   @@index([refreshToken])
+  @@index([familyId])
   @@map("sessions")
 }
 
@@ -539,6 +542,7 @@ model FeeInvoice {
   tenant        Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   payments      Payment[]
+  checkouts     PaymentCheckout[]
   smsReminders  SmsReminderLog[]
 
   createdAt     DateTime              @default(now())
@@ -550,6 +554,23 @@ model FeeInvoice {
   @@index([status])
   @@index([dueDate])
   @@map("fee_invoices")
+}
+
+model PaymentCheckout {
+  tranId      String     @id
+  tenantId    String
+  invoiceId   String
+  invoice     FeeInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount      Decimal    @db.Decimal(12, 2)
+  currency    String
+  storeId     String
+  live        Boolean
+  validationId String?   @unique
+  completedAt DateTime?
+  createdAt   DateTime   @default(now())
+
+  @@index([tenantId, invoiceId])
+  @@map("payment_checkouts")
 }
 
 model Payment {

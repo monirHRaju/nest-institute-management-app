@@ -45,7 +45,7 @@ export class StudentsService {
       throw new BadRequestException('Tenant context is required');
     }
 
-    const where: any = { tenantId };
+    const where: any = { tenantId, user: { tenantId } };
 
     if (user.role === Role.INSTRUCTOR) {
       where.batch = {
@@ -61,9 +61,9 @@ export class StudentsService {
     }
 
     if (query.status === 'active') {
-      where.user = { isActive: true };
+      where.user = { tenantId, isActive: true };
     } else if (query.status === 'inactive') {
-      where.user = { isActive: false };
+      where.user = { tenantId, isActive: false };
     }
 
     if (query.search?.trim()) {
@@ -98,6 +98,11 @@ export class StudentsService {
           },
         },
         feeAssignments: {
+          where: {
+            tenantId,
+            structure: { tenantId },
+            OR: [{ discountId: null }, { discount: { tenantId } }],
+          },
           include: {
             structure: true,
             discount: true,
@@ -105,6 +110,7 @@ export class StudentsService {
           orderBy: { createdAt: 'desc' },
         },
         feeInvoices: {
+          where: { tenantId },
           select: {
             id: true,
             invoiceNo: true,
@@ -117,8 +123,8 @@ export class StudentsService {
         },
         _count: {
           select: {
-            attendanceRecords: true,
-            feeInvoices: true,
+            attendanceRecords: { where: { tenantId } },
+            feeInvoices: { where: { tenantId } },
           },
         },
       },
@@ -135,7 +141,7 @@ export class StudentsService {
     }
 
     const student = await this.prisma.student.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, user: { tenantId } },
       include: {
         user: {
           select: {
@@ -161,6 +167,7 @@ export class StudentsService {
           },
         },
         attendanceRecords: {
+          where: { tenantId },
           orderBy: { date: 'desc' },
           take: 30,
         },
@@ -333,7 +340,7 @@ export class StudentsService {
    */
   async update(tenantId: string, id: string, dto: UpdateStudentDto) {
     const existing = await this.prisma.student.findFirst({
-      where: { id, tenantId },
+      where: { id, tenantId, user: { tenantId } },
     });
 
     if (!existing) {
@@ -357,7 +364,7 @@ export class StudentsService {
         dto.isActive !== undefined
       ) {
         await tx.user.update({
-          where: { id: existing.userId },
+          where: { id: existing.userId, tenantId },
           data: {
             ...(dto.firstName !== undefined ? { firstName: dto.firstName } : {}),
             ...(dto.lastName !== undefined ? { lastName: dto.lastName } : {}),
@@ -368,7 +375,7 @@ export class StudentsService {
       }
 
       return tx.student.update({
-        where: { id },
+        where: { id, tenantId, user: { tenantId } },
         data: {
           ...(dto.batchId !== undefined ? { batchId: dto.batchId || null } : {}),
           ...(dto.guardianName !== undefined
