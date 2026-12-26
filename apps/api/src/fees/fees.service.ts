@@ -245,13 +245,14 @@ export class FeesService {
       where: {
         tenantId,
         ...(courseId ? { courseId } : {}),
+        course: { tenantId },
       },
       include: {
         course: {
           select: { id: true, name: true, fees: true },
         },
         _count: {
-          select: { assignments: true },
+          select: { assignments: { where: { tenantId } } },
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -314,6 +315,12 @@ export class FeesService {
       throw new NotFoundException('Fee structure not found');
     }
 
+    if (dto.courseId !== undefined && !(await this.prisma.course.findFirst({
+      where: { id: dto.courseId, tenantId }, select: { id: true },
+    }))) {
+      throw new NotFoundException('Course not found');
+    }
+
     const totalAmount =
       dto.totalAmount !== undefined
         ? dto.totalAmount
@@ -336,7 +343,7 @@ export class FeesService {
         : undefined;
 
     return this.prisma.feeStructure.update({
-      where: { id },
+      where: { id, tenantId },
       data: {
         ...(dto.name !== undefined ? { name: dto.name.trim() } : {}),
         ...(dto.courseId !== undefined ? { courseId: dto.courseId } : {}),
@@ -370,7 +377,7 @@ export class FeesService {
         'Cannot delete fee structure assigned to students. Deactivate it instead.',
       );
     }
-    await this.prisma.feeStructure.delete({ where: { id } });
+    await this.prisma.feeStructure.delete({ where: { id, tenantId } });
     return { success: true };
   }
 
@@ -379,7 +386,10 @@ export class FeesService {
   async findAllDiscounts(tenantId: string): Promise<any[]> {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
     return this.prisma.discount.findMany({
-      where: { tenantId },
+      where: {
+        tenantId,
+        OR: [{ studentId: null }, { student: { tenantId, user: { tenantId } } }],
+      },
       include: {
         student: {
           include: {
@@ -405,6 +415,11 @@ export class FeesService {
       throw new BadRequestException('Percentage discount cannot exceed 100%');
     }
 
+    if (dto.studentId && !(await this.prisma.student.findFirst({
+      where: { id: dto.studentId, tenantId }, select: { id: true },
+    }))) {
+      throw new NotFoundException('Student not found');
+    }
     return this.prisma.discount.create({
       data: {
         tenantId,
@@ -433,7 +448,7 @@ export class FeesService {
     if (!existing) throw new NotFoundException('Discount not found');
 
     return this.prisma.discount.update({
-      where: { id },
+      where: { id, tenantId },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.type !== undefined ? { type: dto.type } : {}),
@@ -451,7 +466,7 @@ export class FeesService {
       where: { id, tenantId },
     });
     if (!existing) throw new NotFoundException('Discount not found');
-    await this.prisma.discount.delete({ where: { id } });
+    await this.prisma.discount.delete({ where: { id, tenantId } });
     return { success: true };
   }
 
@@ -506,7 +521,7 @@ export class FeesService {
 
     if (discountId) {
       const found = await tx.discount.findFirst({
-        where: { id: discountId, tenantId },
+        where: { id: discountId, tenantId, OR: [{ studentId }, { studentId: null }] },
       });
       if (!found) {
         throw new NotFoundException('Discount not found');
@@ -616,10 +631,11 @@ export class FeesService {
   // Segment 3.2: Invoicing, Manual Payments, SSLCommerz & PDF Data
   // ───────────────────────────────────────────────────────────────────────────
 
-  async refreshOverdueStatuses(tenantId?: string) {
+  async refreshOverdueStatuses(tenantId: string) {
+    if (!tenantId) throw new BadRequestException('Tenant context is required');
     const now = new Date();
     const where: Prisma.FeeInvoiceWhereInput = {
-      ...(tenantId ? { tenantId } : {}),
+      tenantId,
       dueDate: { lt: now },
       status: { in: [InvoiceStatus.UNPAID, InvoiceStatus.PARTIALLY_PAID] },
     };
@@ -641,7 +657,11 @@ export class FeesService {
     // Keep overdue flags fresh on query
     await this.refreshOverdueStatuses(tenantId);
 
-    const where: Prisma.FeeInvoiceWhereInput = { tenantId };
+    const where: Prisma.FeeInvoiceWhereInput = {
+      tenantId,
+      AND: [{ student: { tenantId, user: { tenantId } } }],
+      OR: [{ assignmentId: null }, { assignment: { tenantId } }],
+    };
 
     if (user.role === Role.STUDENT) {
       const student = await this.prisma.student.findFirst({
@@ -700,9 +720,11 @@ export class FeesService {
           },
         },
         payments: {
+          where: { tenantId },
           orderBy: { paidAt: 'desc' },
         },
         smsReminders: {
+          where: { tenantId },
           orderBy: { sentAt: 'desc' },
           take: 3,
         },
@@ -719,7 +741,12 @@ export class FeesService {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
 
     const invoice = await this.prisma.feeInvoice.findFirst({
-      where: { id, tenantId },
+      where: {
+        id,
+        tenantId,
+        student: { tenantId, user: { tenantId } },
+        OR: [{ assignmentId: null }, { assignment: { tenantId } }],
+      },
       include: {
         tenant: {
           select: { id: true, name: true, slug: true, themeConfig: true },
@@ -747,6 +774,7 @@ export class FeesService {
           },
         },
         payments: {
+          where: { tenantId },
           include: {
             receivedBy: {
               select: { id: true, firstName: true, lastName: true },
@@ -786,6 +814,12 @@ export class FeesService {
     }
 
     return this.prisma.$transaction(async (tx) => {
+      if (dto.assignmentId && !(await tx.studentFeeAssignment.findFirst({
+        where: { id: dto.assignmentId, tenantId, studentId: dto.studentId },
+        select: { id: true },
+      }))) {
+        throw new NotFoundException('Student fee assignment not found');
+      }
       const invoiceNo = await this.nextInvoiceNumber(tx, tenantId);
       const dueDate = new Date(dto.dueDate);
       const isOverdue = dueDate < new Date();
@@ -957,7 +991,7 @@ export class FeesService {
       }
 
       const updatedPayment = await tx.payment.update({
-        where: { id: payment.id },
+        where: { id: payment.id, tenantId },
         data: { status: 'VOIDED' },
       });
 
@@ -979,7 +1013,12 @@ export class FeesService {
     return this.prisma.payment.findMany({
       where: {
         tenantId,
-        ...(studentId ? { invoice: { studentId } } : {}),
+        invoice: {
+          tenantId,
+          student: { tenantId, user: { tenantId } },
+          ...(studentId ? { studentId } : {}),
+        },
+        OR: [{ receivedById: null }, { receivedBy: { tenantId } }],
       },
       include: {
         invoice: {
@@ -1003,7 +1042,7 @@ export class FeesService {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
 
     const student = await this.prisma.student.findFirst({
-      where: { id: studentId, tenantId },
+      where: { id: studentId, tenantId, user: { tenantId } },
       include: {
         user: {
           select: {
@@ -1018,6 +1057,11 @@ export class FeesService {
           include: { course: true },
         },
         feeAssignments: {
+          where: {
+            tenantId,
+            structure: { tenantId },
+            OR: [{ discountId: null }, { discount: { tenantId } }],
+          },
           include: {
             structure: true,
             discount: true,
@@ -1025,8 +1069,10 @@ export class FeesService {
           orderBy: { createdAt: 'desc' },
         },
         feeInvoices: {
+          where: { tenantId },
           include: {
             payments: {
+              where: { tenantId },
               orderBy: { paidAt: 'desc' },
             },
           },
@@ -1178,13 +1224,14 @@ export class FeesService {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
 
     const invoice = await this.prisma.feeInvoice.findFirst({
-      where: { id: invoiceId, tenantId },
+      where: { id: invoiceId, tenantId, student: { tenantId, user: { tenantId } } },
       include: {
-        tenant: true,
+        tenant: { select: { name: true } },
         student: {
-          include: { user: true },
+          include: { user: { select: { firstName: true, phone: true } } },
         },
         smsReminders: {
+          where: { tenantId },
           orderBy: { sentAt: 'desc' },
           take: 1,
         },
@@ -1326,7 +1373,7 @@ export class FeesService {
     if (!existing) throw new NotFoundException('Expense not found');
 
     return this.prisma.expense.update({
-      where: { id },
+      where: { id, tenantId },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
         ...(dto.category !== undefined ? { category: dto.category } : {}),
@@ -1344,7 +1391,7 @@ export class FeesService {
       where: { id, tenantId },
     });
     if (!existing) throw new NotFoundException('Expense not found');
-    await this.prisma.expense.delete({ where: { id } });
+    await this.prisma.expense.delete({ where: { id, tenantId } });
     return { success: true };
   }
 
