@@ -8,7 +8,9 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { nanoid } from 'nanoid';
 import { Role } from '@repo/shared';
-import type { JwtPayload } from '@repo/shared';
+import type { JwtPayload, LoginDto } from '@repo/shared';
+import { requestedSlugs } from '../common/tenant-slugs';
+import type { AppRequest } from '../common/types/request.types';
 import { PrismaService } from '../prisma/prisma.service';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -38,18 +40,26 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  // ── 1. Validate credentials (used by LocalStrategy) ─────────────────────────
   async validateCredentials(
-    email: string,
-    password: string,
-    providedTenantId: string | null,
+    { email, password, tenantSlug }: LoginDto,
+    request: Pick<AppRequest, 'headers'>,
   ): Promise<ValidatedUser | null> {
-    // If a tenant context is provided (e.g., subdomain), strict match it.
-    // If NOT provided (root admin domain login), find by email globally.
-    // We prioritize SUPER_ADMIN (tenantId: null) if multiple exist.
-    
+    const { explicit, subdomain } = requestedSlugs(request);
+    const slug = tenantSlug ?? explicit ?? subdomain;
+    if (explicit === '' || (explicit && explicit !== slug) || (subdomain && subdomain !== slug)) {
+      return null;
+    }
+    const tenant = slug
+      ? await this.prisma.tenant.findUnique({ where: { slug }, select: { id: true, status: true } })
+      : null;
+    if (slug && (!tenant || tenant.status === 'SUSPENDED')) return null;
+
+    // PostgreSQL allows duplicate (email, NULL) pairs. Reject ambiguous platform accounts.
     const users = await this.prisma.user.findMany({
-      where: providedTenantId ? { email, tenantId: providedTenantId } : { email },
+      where: tenant
+        ? { email, tenantId: tenant.id, role: { not: Role.SUPER_ADMIN } }
+        : { email, tenantId: null, role: Role.SUPER_ADMIN },
+      take: 2,
       select: {
         id: true,
         email: true,
@@ -62,14 +72,8 @@ export class AuthService {
       },
     });
 
-    if (users.length === 0) return null;
-
-    // Pick exact match if provided, otherwise prioritize SUPER_ADMIN, otherwise pick the first.
-    let user = users.find((u) => u.tenantId === providedTenantId);
-    if (!user) user = users.find((u) => u.tenantId === null);
-    if (!user) user = users[0];
-
-    if (!user || !user.isActive) return null;
+    if (users.length !== 1 || !users[0].isActive) return null;
+    const [user] = users;
 
     const passwordValid = await bcrypt.compare(password, user.passwordHash);
     if (!passwordValid) return null;
@@ -112,6 +116,7 @@ export class AuthService {
             email: true,
             role: true,
             tenantId: true,
+            tenant: { select: { status: true } },
             firstName: true,
             lastName: true,
             isActive: true,
@@ -124,8 +129,15 @@ export class AuthService {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    if (!session.user.isActive) {
-      throw new UnauthorizedException('Account is deactivated');
+    const { user } = session;
+    if (
+      !user.isActive ||
+      session.tenantId !== user.tenantId ||
+      (user.role === Role.SUPER_ADMIN
+        ? user.tenantId !== null
+        : !user.tenant || user.tenant.status === 'SUSPENDED')
+    ) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
     // Revoke old session (rotation)

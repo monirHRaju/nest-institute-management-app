@@ -29,6 +29,7 @@ test(
     const { PrismaService } = require('../dist/prisma/prisma.service');
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
     const app = moduleRef.createNestApplication(new FastifyAdapter());
+    await app.register(require('@fastify/cookie'));
     t.after(() => app.close());
     app.setGlobalPrefix('api/v1');
     await app.init();
@@ -91,6 +92,9 @@ test(
       return response.json();
     }
     try {
+      await t.test('institution and platform sign-in', async (ctx) => {
+        await require('./login.cjs')(ctx, app, prisma, tenants, users);
+      });
       for (const user of users) {
         const { id, tenantId, role } = user;
         const { data } = await request(user, path, 200);

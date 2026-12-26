@@ -39,8 +39,8 @@ export class AuthController {
   @Post('login')
   @Public()
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Login with email + password' })
-  @ApiBody({ schema: { example: { email: 'admin@mtech.com', password: 'Admin123!' } } })
+  @ApiOperation({ summary: 'Sign in to an institution or omit tenant scope for platform access' })
+  @ApiBody({ schema: { example: { tenantSlug: 'mtech', email: 'admin@example.com', password: 'example' } } })
   @ApiResponse({ status: 200, description: 'Login successful, returns accessToken' })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   async login(
@@ -53,13 +53,7 @@ export class AuthController {
     if (!result.success) {
       throw new UnauthorizedException('Invalid request body');
     }
-    const { email, password } = result.data;
-
-    // Login remains outside protected tenant resolution.
-    const tenantContext = (req as unknown as { tenant?: { id: string } }).tenant;
-    const tenantId = tenantContext?.id ?? null;
-
-    const user = await this.authService.validateCredentials(email, password, tenantId);
+    const user = await this.authService.validateCredentials(result.data, req);
     if (!user) {
       throw new UnauthorizedException('Invalid email or password');
     }

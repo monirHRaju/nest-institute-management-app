@@ -1,6 +1,6 @@
 # Repository guide
 
-These conventions describe the `phase-3` branch. Check `git status --short` before editing.
+These conventions describe the `phase-4` branch. Check `git status --short` before editing.
 If source directories are missing, inspect the committed version with
 `git show HEAD:path/to/file` and preserve local deletions.
 
@@ -37,6 +37,12 @@ If source directories are missing, inspect the committed version with
 - Login uses Zod and bcryptjs. Admin reads the access cookie and sends a bearer JWT.
   Access tokens default to 15 minutes. Refresh uses an HttpOnly cookie and rotates
   a seven-day opaque token backed by a Session row.
+- Institution login sends `tenantSlug` with email and password to `POST /api/v1/auth/login`.
+  The API also accepts `x-tenant-slug` or the API host subdomain. Selectors must agree.
+  Unscoped requests only match a single platform administrator with no tenant.
+  Never resolve an account by email alone. Refresh must preserve the original tenant.
+- Login failures bypass the Axios refresh interceptor. Clear the previous query cache
+  on successful sign-in. Keep the English and Bengali sign-in messages synchronized.
 - Global guards run in order JwtAuthGuard, RolesGuard, TenantGuard. Use `@Roles(...)`
   for role restrictions and `@CurrentUser()` for the principal. Platform users must
   have no tenant and require an explicit SUPER_ADMIN role on the route.
@@ -76,8 +82,8 @@ parameters. In a dedicated test shell set `DATABASE_URL` and `DIRECT_URL` to tha
 disposable URL for `pnpm --filter @repo/db exec prisma db push --skip-generate`.
 Never run db push against a shared database. See `.github/workflows/ci.yml`.
 The Fastify tests check signed profiles, student isolation, platform access, public
-lookup, suspension and settlement with mocked provider responses. Password login
-and real gateway confirmation are outside this fixture. Report which checks ran.
+lookup, password login, suspension, refresh scope and settlement with mocked provider
+responses. Real gateway confirmation is outside this fixture. Report which checks ran.
 For authorization changes, exercise two tenants, conflicting and missing slugs,
 role denial and legitimate same-tenant access. For session changes, verify refresh,
 reuse rejection and logout with a cookie-aware client.

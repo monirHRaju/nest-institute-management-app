@@ -2,7 +2,8 @@
 
 Phase 0 was run against `c642f16`. Phase 1 is on local branch `phase-1` at
 `85034e0`. Phase 2 is on `phase-2` at `ba7300a`. Phase 3 is implemented on
-`phase-3` with provider sandbox acceptance pending. Phases 4–6 are proposed.
+`phase-3` with provider sandbox acceptance pending. Phase 4 is implemented on
+`phase-4`. Phases 5 and 6 are proposed.
 Keep each change independently reviewable. Include regression tests with each fix.
 Use synthetic institutions and a disposable PostgreSQL database for integration tests.
 
@@ -78,12 +79,15 @@ Reconcile unresolved transactions before retrying them.
 
 ## Phase 4 — Make login tenant-aware
 
-- [ ] Coordinate the admin login client and API so institution logins resolve a tenant
+- [x] Coordinate the admin login client and API so institution logins resolve a tenant
   before credential lookup. Reserve unscoped login for platform administrators.
-- [ ] Remove the first-match fallback and reject suspended institutions consistently.
+- [x] Remove the first-match fallback and reject suspended institutions consistently.
 
-**Done when** accounts sharing an email across two institutions sign in only to the
-selected institution, and platform login still works without a tenant slug.
+**Verified locally** with 35 passing tests on PostgreSQL 16. Two institutions and a
+platform administrator shared one email. Tests covered correct account selection,
+wrong passwords, conflicting selectors, duplicate platform identities, suspension
+and refresh after reassignment. Deploy the admin and API changes together. Existing
+institution clients must supply a tenant slug. No schema change is required for Phase 4.
 
 ## Phase 5 — Fix logout and refresh rotation
 

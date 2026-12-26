@@ -1,4 +1,4 @@
-import { isIP } from 'node:net';
+import { requestedSlugs } from '../../common/tenant-slugs';
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -16,22 +16,6 @@ const tenantFields = {
   plan: true,
   themeConfig: true,
 } as const;
-
-function requestedSlugs({ headers }: AppRequest) {
-  const header = headers['x-tenant-slug'];
-  if (Array.isArray(header)) throw new ForbiddenException('Ambiguous tenant');
-  const explicit = header?.trim().toLowerCase();
-  const hostname = String(headers.host ?? '')
-    .split(':')[0]
-    .toLowerCase()
-    .replace(/\.$/, '');
-  const parts = hostname.split('.');
-  const subdomain =
-    !isIP(hostname) && parts.length >= 3 && !['www', 'api'].includes(parts[0])
-      ? parts[0]
-      : undefined;
-  return { explicit, subdomain };
-}
 
 @Injectable()
 export class TenantGuard implements CanActivate {

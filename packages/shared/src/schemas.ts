@@ -50,6 +50,7 @@ export type UpdateTenantDto = z.infer<typeof UpdateTenantSchema>;
 // ─── Auth ─────────────────────────────────────────────────────────────────────
 
 export const LoginSchema = z.object({
+  tenantSlug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,50}$/).optional(),
   email: z.string().email(),
   password: z.string().min(1),
 });

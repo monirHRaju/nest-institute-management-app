@@ -51,6 +51,8 @@ apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
     const originalRequest = error.config;
+    // A rejected sign-in must never refresh a previous account's session.
+    if (originalRequest?.url === '/auth/login') return Promise.reject(error);
 
     // If it's 401 and we haven't already retried
     if (error.response?.status === 401 && !originalRequest._retry) {

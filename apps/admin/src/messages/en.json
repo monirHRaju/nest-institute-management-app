@@ -1,12 +1,17 @@
 {
   "auth": {
+    "institutionLogin": "Institution sign-in",
+    "platformLogin": "Platform administrator sign-in",
+    "institutionCode": "Institution code",
+    "codeHint": "Use the first part of your institution’s address, e.g. mtech for mtech.example.com.",
+    "invalidCode": "Enter 2–50 letters, numbers or hyphens.",
     "login": "Login",
     "email": "Email Address",
     "password": "Password",
     "submit": "Sign In",
     "emailPlaceholder": "name@example.com",
     "passwordPlaceholder": "Enter your password",
-    "invalidCredentials": "Invalid email or password",
+    "invalidCredentials": "Sign-in failed. Check your account details and try again.",
     "success": "Logged in successfully",
     "tagline": "Welcome back! Please login to your account."
   },
