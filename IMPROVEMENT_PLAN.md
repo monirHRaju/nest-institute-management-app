@@ -1,7 +1,8 @@
 # Institute management application improvement plan
 
 Phase 0 was run against `c642f16`. Phase 1 is on local branch `phase-1` at
-`85034e0`. Phase 2 is on `phase-2` at `ba7300a`. Phases 3–6 are proposed.
+`85034e0`. Phase 2 is on `phase-2` at `ba7300a`. Phase 3 is implemented on
+`phase-3` with provider sandbox acceptance pending. Phases 4–6 are proposed.
 Keep each change independently reviewable. Include regression tests with each fix.
 Use synthetic institutions and a disposable PostgreSQL database for integration tests.
 
@@ -61,10 +62,15 @@ Use `phase-2` as the base for Phase 3. The service-level audit remains in Phase 
 
 ## Phase 3 — Verify payment callbacks
 
-- [ ] Tie payment initiation to a stored transaction, tenant, invoice, amount and currency.
+- [x] Tie payment initiation to a stored transaction, tenant, invoice, amount and currency.
   Verify the provider response server-side before applying a payment.
-- [ ] Make duplicate processing safe under concurrency. Return a minimal acknowledgement.
-  Check existing transaction IDs for duplicates before adding any uniqueness constraint.
+- [x] Make duplicate processing safe under concurrency. Return a minimal acknowledgement.
+  Uniqueness applies only to the new checkout table. Existing payments remain unchanged.
+- [ ] Confirm a real sandbox payment and reconcile earlier links before deployment.
+  Follow [payment rollout](PAYMENTS.md).
+
+**Local verification** passed all 28 tests with PostgreSQL 16 and mocked gateway
+responses. The additive SQL reproduced the target Prisma schema in the test database.
 
 **Done when** sandbox confirmation credits the correct invoice once, including concurrent
 retries. Unverified, mismatched and timed-out confirmations leave balances unchanged.

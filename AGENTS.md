@@ -1,6 +1,6 @@
 # Repository guide
 
-These conventions describe the `phase-2` branch. Check `git status --short` before editing.
+These conventions describe the `phase-3` branch. Check `git status --short` before editing.
 If source directories are missing, inspect the committed version with
 `git show HEAD:path/to/file` and preserve local deletions.
 
@@ -51,6 +51,16 @@ If source directories are missing, inspect the committed version with
   within the same tenant. In `packages/db/src/tenant-filter.ts`, `withTenant` sets
   the trusted tenant ID last. Validate all other fields independently.
 
+## Online fee payments
+
+- Store the expected amount, currency, institution, invoice, store and mode in
+  PaymentCheckout before requesting a gateway link. Keep checkout IDs unique.
+- Treat callbacks as untrusted. Verify through the server-side SSLCommerz validator
+  before settling. Keep network calls outside database transactions. Claim the
+  checkout, update the matching invoice and issue one receipt in the same transaction.
+- Keep the gateway password, validator URL and raw responses out of logs. The browser
+  redirect never authorizes settlement. See [payment rollout](PAYMENTS.md).
+
 ## Verification
 
 Run `pnpm db:generate` after the frozen install, then
@@ -66,7 +76,8 @@ parameters. In a dedicated test shell set `DATABASE_URL` and `DIRECT_URL` to tha
 disposable URL for `pnpm --filter @repo/db exec prisma db push --skip-generate`.
 Never run db push against a shared database. See `.github/workflows/ci.yml`.
 The Fastify tests check signed profiles, student isolation, platform access, public
-lookup and suspension. Password login is outside this fixture. Report which checks ran.
+lookup, suspension and settlement with mocked provider responses. Password login
+and real gateway confirmation are outside this fixture. Report which checks ran.
 For authorization changes, exercise two tenants, conflicting and missing slugs,
 role denial and legitimate same-tenant access. For session changes, verify refresh,
 reuse rejection and logout with a cookie-aware client.

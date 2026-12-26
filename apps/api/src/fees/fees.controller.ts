@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -263,17 +264,10 @@ export class FeesController {
 
   @Public()
   @Post('sslcommerz/ipn')
+  @HttpCode(200)
   @ApiOperation({ summary: 'SSLCommerz IPN webhook (idempotent)' })
-  handleSslCommerzIpn(@Body() body: Record<string, any>): Promise<any> {
-    return this.feesService.handleSslCommerzIpn({
-      tran_id: body.tran_id,
-      val_id: body.val_id,
-      amount: body.amount,
-      currency: body.currency,
-      status: body.status,
-      value_a: body.value_a,
-      value_b: body.value_b,
-    });
+  handleSslCommerzIpn(@Body() body: unknown) {
+    return this.feesService.handleSslCommerzIpn(body);
   }
 
   // ── 3.3 Dues Reminders, Expenses & Revenue Dashboard ───────────────────────

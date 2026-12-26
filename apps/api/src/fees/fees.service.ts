@@ -1,8 +1,10 @@
+import { randomBytes } from 'node:crypto';
+import { gateway, initialize, parseNotification, verifyPayment } from './sslcommerz';
 import {
   BadRequestException,
   ForbiddenException,
   Injectable,
-  Logger,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -48,8 +50,6 @@ export interface ExpenseFilterQuery {
 
 @Injectable()
 export class FeesService {
-  private readonly logger = new Logger(FeesService.name);
-
   constructor(
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
@@ -821,18 +821,13 @@ export class FeesService {
     });
   }
 
-  async updateInvoice(
-    tenantId: string,
-    id: string,
-    dto: UpdateInvoiceDto,
-  ): Promise<any> {
+  async updateInvoice(tenantId: string, id: string, dto: UpdateInvoiceDto): Promise<any> {
     const existing = await this.prisma.feeInvoice.findFirst({
       where: { id, tenantId },
     });
     if (!existing) throw new NotFoundException('Invoice not found');
 
-    const newAmount =
-      dto.amount !== undefined ? dto.amount : Number(existing.amount);
+    const newAmount = dto.amount !== undefined ? dto.amount : Number(existing.amount);
     const paid = Number(existing.paidAmount);
 
     if (newAmount < paid) {
@@ -847,9 +842,7 @@ export class FeesService {
         status = InvoiceStatus.PAID;
       } else if (paid > 0) {
         status = InvoiceStatus.PARTIALLY_PAID;
-      } else if (
-        (dto.dueDate ? new Date(dto.dueDate) : existing.dueDate) < new Date()
-      ) {
+      } else if ((dto.dueDate ? new Date(dto.dueDate) : existing.dueDate) < new Date()) {
         status = InvoiceStatus.OVERDUE;
       } else {
         status = InvoiceStatus.UNPAID;
@@ -857,18 +850,12 @@ export class FeesService {
     }
 
     return this.prisma.feeInvoice.update({
-      where: { id },
+      where: { id, tenantId, updatedAt: existing.updatedAt },
       data: {
         ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
-        ...(dto.amount !== undefined
-          ? { amount: new Prisma.Decimal(dto.amount) }
-          : {}),
-        ...(dto.discount !== undefined
-          ? { discount: new Prisma.Decimal(dto.discount) }
-          : {}),
-        ...(dto.dueDate !== undefined
-          ? { dueDate: new Date(dto.dueDate) }
-          : {}),
+        ...(dto.amount !== undefined ? { amount: new Prisma.Decimal(dto.amount) } : {}),
+        ...(dto.discount !== undefined ? { discount: new Prisma.Decimal(dto.discount) } : {}),
+        ...(dto.dueDate !== undefined ? { dueDate: new Date(dto.dueDate) } : {}),
         status,
       },
     });
@@ -876,12 +863,11 @@ export class FeesService {
 
   // ── Manual & Online Payments ───────────────────────────────────────────────
 
-  async recordPayment(
-    tenantId: string,
-    user: AuthUser,
-    dto: RecordPaymentDto,
-  ): Promise<any> {
+  async recordPayment(tenantId: string, user: AuthUser, dto: RecordPaymentDto): Promise<any> {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
+    if (dto.method === PaymentMethod.SSLCOMMERZ) {
+      throw new BadRequestException('SSLCommerz requires a verified checkout');
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const invoice = await tx.feeInvoice.findFirst({
@@ -898,17 +884,14 @@ export class FeesService {
       const currentPaid = Number(invoice.paidAmount);
       const dueBalance = Number((totalAmount - currentPaid).toFixed(2));
 
-      if (dto.amount > dueBalance + 0.01) {
+      if (dto.amount > dueBalance) {
         throw new BadRequestException(
           `Payment amount (৳${dto.amount}) exceeds remaining balance (৳${dueBalance})`,
         );
       }
 
       const newPaid = Number((currentPaid + dto.amount).toFixed(2));
-      const newStatus =
-        newPaid >= totalAmount - 0.01
-          ? InvoiceStatus.PAID
-          : InvoiceStatus.PARTIALLY_PAID;
+      const newStatus = newPaid >= totalAmount ? InvoiceStatus.PAID : InvoiceStatus.PARTIALLY_PAID;
 
       const receiptNo = await this.nextReceiptNumber(tx, tenantId);
 
@@ -933,7 +916,7 @@ export class FeesService {
       });
 
       const updatedInvoice = await tx.feeInvoice.update({
-        where: { id: invoice.id },
+        where: { id: invoice.id, tenantId, updatedAt: invoice.updatedAt },
         data: {
           paidAmount: new Prisma.Decimal(newPaid),
           status: newStatus,
@@ -965,7 +948,7 @@ export class FeesService {
       const totalAmount = Number(payment.invoice.amount);
 
       let newStatus: InvoiceStatus = InvoiceStatus.UNPAID;
-      if (newPaid >= totalAmount - 0.01) {
+      if (newPaid >= totalAmount) {
         newStatus = InvoiceStatus.PAID;
       } else if (newPaid > 0) {
         newStatus = InvoiceStatus.PARTIALLY_PAID;
@@ -979,7 +962,7 @@ export class FeesService {
       });
 
       const updatedInvoice = await tx.feeInvoice.update({
-        where: { id: payment.invoiceId },
+        where: { id: payment.invoiceId, tenantId, updatedAt: payment.invoice.updatedAt },
         data: {
           paidAmount: new Prisma.Decimal(newPaid),
           status: newStatus,
@@ -990,10 +973,7 @@ export class FeesService {
     });
   }
 
-  async findAllPayments(
-    tenantId: string,
-    studentId?: string,
-  ): Promise<any[]> {
+  async findAllPayments(tenantId: string, studentId?: string): Promise<any[]> {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
 
     return this.prisma.payment.findMany({
@@ -1019,11 +999,7 @@ export class FeesService {
     });
   }
 
-  async getStudentLedger(
-    tenantId: string,
-    studentId: string,
-    user: AuthUser,
-  ): Promise<any> {
+  async getStudentLedger(tenantId: string, studentId: string, user: AuthUser): Promise<any> {
     if (!tenantId) throw new BadRequestException('Tenant context is required');
 
     const student = await this.prisma.student.findFirst({
@@ -1067,21 +1043,10 @@ export class FeesService {
       throw new ForbiddenException('You can only view your own fee ledger');
     }
 
-    const activeInvoices = student.feeInvoices.filter(
-      (i) => i.status !== InvoiceStatus.CANCELLED,
-    );
-    const totalBilled = activeInvoices.reduce(
-      (acc, i) => acc + Number(i.amount),
-      0,
-    );
-    const totalDiscount = activeInvoices.reduce(
-      (acc, i) => acc + Number(i.discount),
-      0,
-    );
-    const totalPaid = activeInvoices.reduce(
-      (acc, i) => acc + Number(i.paidAmount),
-      0,
-    );
+    const activeInvoices = student.feeInvoices.filter((i) => i.status !== InvoiceStatus.CANCELLED);
+    const totalBilled = activeInvoices.reduce((acc, i) => acc + Number(i.amount), 0);
+    const totalDiscount = activeInvoices.reduce((acc, i) => acc + Number(i.discount), 0);
+    const totalPaid = activeInvoices.reduce((acc, i) => acc + Number(i.paidAmount), 0);
     const totalDue = Math.max(0, Number((totalBilled - totalPaid).toFixed(2)));
 
     return {
@@ -1097,197 +1062,111 @@ export class FeesService {
 
   // ── SSLCommerz Online Payment Link & IPN Webhook ───────────────────────────
 
-  async createSslCommerzPaymentSession(
-    tenantId: string,
-    invoiceId: string,
-    user: AuthUser,
-  ) {
+  async createSslCommerzPaymentSession(tenantId: string, invoiceId: string, user: AuthUser) {
     const invoice = await this.findOneInvoice(tenantId, invoiceId, user);
-    const dueBalance = Number(
-      (Number(invoice.amount) - Number(invoice.paidAmount)).toFixed(2),
-    );
-
-    if (dueBalance <= 0) {
-      throw new BadRequestException('This invoice is already paid in full');
+    const amount = new Prisma.Decimal(invoice.amount).minus(invoice.paidAmount);
+    if (
+      amount.lte(0) ||
+      invoice.status === InvoiceStatus.CANCELLED ||
+      invoice.status === InvoiceStatus.PAID
+    ) {
+      throw new BadRequestException('Invoice is not payable');
     }
+    const { storeId, storePass, live, origin } = gateway(this.config);
+    const tranId = randomBytes(15).toString('hex');
+    const adminUrl = this.config.get<string>('ADMIN_APP_URL') || 'http://localhost:3000';
+    const currency = 'BDT';
+    await this.prisma.paymentCheckout.create({
+      data: { tranId, invoiceId, tenantId, amount, currency, storeId, live },
+    });
 
-    const tranId = `SSLCZ-${invoice.invoiceNo}-${Date.now()}`;
-    const storeId = this.config.get<string>('SSLCOMMERZ_STORE_ID');
-    const storePass = this.config.get<string>('SSLCOMMERZ_STORE_PASSWORD');
-    const isLive = this.config.get<string>('SSLCOMMERZ_IS_LIVE') === 'true';
-    const adminUrl =
-      this.config.get<string>('ADMIN_APP_URL') || 'http://localhost:3000';
-
-    // If real SSLCommerz credentials are configured, attempt live/sandbox init
-    if (storeId && storePass && storeId !== 'sandbox_store_id') {
-      const initUrl = isLive
-        ? 'https://securepay.sslcommerz.com/gwprocess/v4/api.php'
-        : 'https://sandbox.sslcommerz.com/gwprocess/v4/api.php';
-
-      const params = new URLSearchParams({
-        store_id: storeId,
-        store_passwd: storePass,
-        total_amount: String(dueBalance),
-        currency: 'BDT',
-        tran_id: tranId,
-        success_url: `${adminUrl}/dashboard/fees?payment=success&invoiceId=${invoice.id}`,
-        fail_url: `${adminUrl}/dashboard/fees?payment=failed&invoiceId=${invoice.id}`,
-        cancel_url: `${adminUrl}/dashboard/fees?payment=cancelled&invoiceId=${invoice.id}`,
-        ipn_url: `${this.config.get<string>('API_PUBLIC_URL') || 'http://localhost:3001'}/api/v1/fees/sslcommerz/ipn`,
-        cus_name: `${invoice.student.user.firstName} ${invoice.student.user.lastName}`,
-        cus_email: invoice.student.user.email,
-        cus_phone: invoice.student.user.phone || '01700000000',
-        cus_add1: invoice.student.address || 'Dhaka, Bangladesh',
-        cus_city: 'Dhaka',
-        cus_country: 'Bangladesh',
-        shipping_method: 'NO',
-        product_name: invoice.title || invoice.invoiceNo,
-        product_category: 'Education',
-        product_profile: 'non-physical-goods',
-        value_a: tenantId,
-        value_b: invoice.id,
-      });
-
-      try {
-        const res = await fetch(initUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: params.toString(),
-        });
-        const data = (await res.json()) as {
-          status?: string;
-          GatewayPageURL?: string;
-          failedreason?: string;
-        };
-        if (data.status === 'SUCCESS' && data.GatewayPageURL) {
-          return {
-            mode: isLive ? 'LIVE' : 'SANDBOX',
-            tranId,
-            amount: dueBalance,
-            currency: 'BDT',
-            gatewayUrl: data.GatewayPageURL,
-          };
-        }
-      } catch (err) {
-        this.logger.warn(`SSLCommerz gateway call failed, falling back to sandbox simulator: ${err}`);
-      }
-    }
-
-    // Built-in Sandbox Simulator URL for local/dev testing without external keys
+    const params = new URLSearchParams({
+      store_id: storeId,
+      store_passwd: storePass,
+      total_amount: amount.toFixed(2),
+      currency,
+      tran_id: tranId,
+      success_url: `${adminUrl}/dashboard/fees?payment=success&invoiceId=${invoice.id}`,
+      fail_url: `${adminUrl}/dashboard/fees?payment=failed&invoiceId=${invoice.id}`,
+      cancel_url: `${adminUrl}/dashboard/fees?payment=cancelled&invoiceId=${invoice.id}`,
+      ipn_url: `${this.config.get<string>('API_PUBLIC_URL') || 'http://localhost:3001'}/api/v1/fees/sslcommerz/ipn`,
+      cus_name: `${invoice.student.user.firstName} ${invoice.student.user.lastName}`,
+      cus_email: invoice.student.user.email,
+      cus_phone: invoice.student.user.phone || '01700000000',
+      cus_add1: invoice.student.address || 'Dhaka, Bangladesh',
+      cus_city: 'Dhaka',
+      cus_country: 'Bangladesh',
+      shipping_method: 'NO',
+      product_name: invoice.title || invoice.invoiceNo,
+      product_category: 'Education',
+      product_profile: 'non-physical-goods',
+      value_a: tenantId,
+      value_b: invoice.id,
+    });
+    const gatewayUrl = await initialize(origin, params);
     return {
-      mode: 'SANDBOX_SIMULATOR',
+      mode: live ? 'LIVE' : 'SANDBOX',
       tranId,
-      invoiceId: invoice.id,
-      invoiceNo: invoice.invoiceNo,
-      amount: dueBalance,
-      currency: 'BDT',
-      gatewayUrl: `${adminUrl}/dashboard/fees?simulateSslCommerz=${invoice.id}&tranId=${tranId}&amount=${dueBalance}`,
+      amount: amount.toNumber(),
+      currency,
+      gatewayUrl,
     };
   }
 
-  /**
-   * Idempotent SSLCommerz IPN / Sandbox confirmation handler.
-   */
-  async handleSslCommerzIpn(payload: {
-    tran_id: string;
-    val_id?: string;
-    amount: string | number;
-    currency?: string;
-    status: string;
-    value_a?: string; // tenantId
-    value_b?: string; // invoiceId
-  }): Promise<any> {
-    if (!payload.tran_id) {
-      throw new BadRequestException('Missing tran_id');
-    }
+  async handleSslCommerzIpn(body: unknown) {
+    const notification = parseNotification(body);
+    const { tran_id: tranId, val_id: validationId } = notification;
+    const checkout = await this.prisma.paymentCheckout.findUnique({ where: { tranId } });
+    if (!checkout) throw new BadRequestException('Unknown checkout');
 
-    if (!['VALID', 'VALIDATED'].includes(payload.status)) {
-      return {
-        processed: false,
-        reason: `Ignored non-valid status: ${payload.status}`,
-      };
-    }
-
-    if (payload.currency && payload.currency !== 'BDT') {
-      throw new BadRequestException('Invalid currency, expected BDT');
-    }
-
+    // Keep network I/O outside the transaction. Never trust callback routing fields.
+    await verifyPayment(this.config, checkout, notification);
+    const { tenantId, invoiceId, amount } = checkout;
     return this.prisma.$transaction(async (tx) => {
-      // Idempotency check: has this tran_id already been recorded?
-      const existingPayment = await tx.payment.findFirst({
-        where: { tranId: payload.tran_id, status: 'COMPLETED' },
-        include: { invoice: true },
+      // Concurrent retries wait on the same checkout row. Rollback releases the claim.
+      const claimed = await tx.paymentCheckout.updateMany({
+        where: { tranId, completedAt: null },
+        data: { completedAt: new Date(), validationId },
       });
-
-      if (existingPayment) {
-        return {
-          processed: true,
-          idempotent: true,
-          payment: existingPayment,
-          invoice: existingPayment.invoice,
-        };
+      if (!claimed.count) {
+        const previous = await tx.paymentCheckout.findUnique({ where: { tranId } });
+        if (previous?.validationId !== validationId) {
+          throw new ConflictException('Checkout already settled');
+        }
+        return { processed: true };
       }
 
-      const invoice = payload.value_b
-        ? await tx.feeInvoice.findFirst({
-            where: {
-              id: payload.value_b,
-              ...(payload.value_a ? { tenantId: payload.value_a } : {}),
-            },
-          })
-        : null;
-
-      if (!invoice) {
-        throw new NotFoundException('Target invoice not found for IPN');
+      const invoice = await tx.feeInvoice.findFirst({ where: { id: invoiceId, tenantId } });
+      if (!invoice || !invoice.amount.minus(invoice.paidAmount).equals(amount)) {
+        throw new ConflictException('Invoice balance changed, reconciliation required');
       }
-
-      const paidAmt = Number(payload.amount);
-      if (isNaN(paidAmt) || paidAmt <= 0) {
-        throw new BadRequestException('Invalid payment amount');
-      }
-
-      const currentPaid = Number(invoice.paidAmount);
-      const totalAmount = Number(invoice.amount);
-      const newPaid = Math.min(
-        totalAmount,
-        Number((currentPaid + paidAmt).toFixed(2)),
-      );
-      const newStatus =
-        newPaid >= totalAmount - 0.01
-          ? InvoiceStatus.PAID
-          : InvoiceStatus.PARTIALLY_PAID;
-
-      const receiptNo = await this.nextReceiptNumber(tx, invoice.tenantId);
-
-      const payment = await tx.payment.create({
+      const updated = await tx.feeInvoice.updateMany({
+        where: {
+          id: invoiceId,
+          tenantId,
+          amount: invoice.amount,
+          paidAmount: invoice.paidAmount,
+          status: {
+            in: [InvoiceStatus.UNPAID, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE],
+          },
+        },
+        data: { paidAmount: invoice.amount, status: InvoiceStatus.PAID },
+      });
+      if (!updated.count) throw new ConflictException('Invoice no longer payable');
+      await tx.payment.create({
         data: {
-          tenantId: invoice.tenantId,
-          receiptNo,
-          invoiceId: invoice.id,
-          amount: new Prisma.Decimal(paidAmt),
+          tenantId,
+          invoiceId,
+          tranId,
+          amount,
+          reference: validationId,
+          receiptNo: 'RCP-' + tranId,
           method: PaymentMethod.SSLCOMMERZ,
-          tranId: payload.tran_id,
-          reference: payload.val_id || payload.tran_id,
           status: 'COMPLETED',
-          note: 'Online Payment via SSLCommerz',
-          paidAt: new Date(),
+          note: 'Online payment via SSLCommerz',
         },
       });
-
-      const updatedInvoice = await tx.feeInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          paidAmount: new Prisma.Decimal(newPaid),
-          status: newStatus,
-        },
-      });
-
-      return {
-        processed: true,
-        idempotent: false,
-        payment,
-        invoice: updatedInvoice,
-      };
+      return { processed: true };
     });
   }
 

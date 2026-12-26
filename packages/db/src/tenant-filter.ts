@@ -26,6 +26,7 @@ export const TENANT_SCOPED_MODELS = [
   'StudentFeeAssignment',
   'FeeInvoice',
   'Payment',
+  'PaymentCheckout',
   'Expense',
   'SmsReminderLog',
   'StaffProfile',

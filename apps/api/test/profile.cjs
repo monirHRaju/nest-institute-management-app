@@ -12,7 +12,7 @@ test('withTenant always retains the trusted scope', () => {
 });
 
 test(
-  'Fastify authentication and tenant isolation',
+  'Fastify authentication, tenant isolation and payments',
   {
     skip: url ? false : 'Set TEST_DATABASE_URL to run the PostgreSQL smoke test',
   },
@@ -140,6 +140,13 @@ test(
           );
         },
       );
+      await t.test('SSLCommerz settlement', async (ctx) => {
+        const token = jwt.sign(
+          { sub: staff.id, email: staff.email, role: staff.role, tenantId: a.id },
+          { secret, expiresIn: '1m' },
+        );
+        await require('./payments.cjs')(ctx, app, prisma, students[0], token);
+      });
       await t.test('suspension blocks both public and protected requests', async () => {
         await prisma.tenant.update({ where: { id: a.id }, data: { status: 'SUSPENDED' } });
         await request(staff, studentPath(0), 403);

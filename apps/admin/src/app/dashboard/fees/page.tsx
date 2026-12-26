@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { del, get, post } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
@@ -60,14 +60,6 @@ export default function FeesPage() {
     note: '',
   });
 
-  // SSLCommerz Simulator Modal
-  const [sslSimulator, setSslSimulator] = useState<{
-    invoiceId: string;
-    invoiceNo: string;
-    tranId: string;
-    amount: number;
-  } | null>(null);
-
   // Create Fee Structure Modal
   const [showStructureModal, setShowStructureModal] = useState(false);
   const [structureForm, setStructureForm] = useState({
@@ -105,23 +97,6 @@ export default function FeesPage() {
     date: new Date().toISOString().slice(0, 10),
     note: '',
   });
-
-  // Check URL query for SSLCommerz simulator redirect
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    const simInvoiceId = params.get('simulateSslCommerz');
-    const tranId = params.get('tranId');
-    const amount = Number(params.get('amount') || 0);
-    if (simInvoiceId && tranId && amount > 0) {
-      setSslSimulator({
-        invoiceId: simInvoiceId,
-        invoiceNo: simInvoiceId.slice(0, 8),
-        tranId,
-        amount,
-      });
-    }
-  }, []);
 
   // Queries
   const { data: revenueData } = useQuery({
@@ -200,35 +175,13 @@ export default function FeesPage() {
     mutationFn: (invoiceId: string) =>
       post<any>(`/fees/invoices/${invoiceId}/pay-link`),
     onSuccess: (data) => {
-      if (data.mode === 'SANDBOX_SIMULATOR') {
-        setSslSimulator({
-          invoiceId: data.invoiceId,
-          invoiceNo: data.invoiceNo,
-          tranId: data.tranId,
-          amount: data.amount,
-        });
-      } else if (data.gatewayUrl) {
-        window.open(data.gatewayUrl, '_blank');
+      if (data.gatewayUrl) {
+        window.open(data.gatewayUrl, '_blank', 'noopener,noreferrer');
       }
     },
     onError: (err: any) => {
       toast.error(
         err?.response?.data?.message || 'Failed to initiate SSLCommerz session',
-      );
-    },
-  });
-
-  const confirmSslIpnMutation = useMutation({
-    mutationFn: (payload: any) => post('/fees/sslcommerz/ipn', payload),
-    onSuccess: () => {
-      toast.success('SSLCommerz payment verified & invoice marked PAID!');
-      setSslSimulator(null);
-      queryClient.invalidateQueries({ queryKey: ['fees-invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['fees-revenue'] });
-    },
-    onError: (err: any) => {
-      toast.error(
-        err?.response?.data?.message || 'SSLCommerz IPN verification failed',
       );
     },
   });
@@ -1027,69 +980,6 @@ export default function FeesPage() {
                   </Button>
                 </div>
               </form>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* MODAL: SSLCommerz Sandbox Gateway Simulator */}
-      {sslSimulator && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <Card className="w-full max-w-md shadow-xl border-primary">
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <Badge className="bg-blue-600 text-white">
-                  SSLCommerz Sandbox Gateway
-                </Badge>
-                <span className="text-xs font-mono text-muted-foreground">
-                  {sslSimulator.tranId}
-                </span>
-              </div>
-              <CardTitle className="mt-2">
-                Online Payment Checkout (BDT ৳
-                {sslSimulator.amount.toLocaleString('en-BD')})
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">
-                Invoice: <strong>{sslSimulator.invoiceNo}</strong>. Click below
-                to simulate a verified SSLCommerz IPN webhook callback.
-              </p>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="rounded-md bg-muted p-3 text-xs space-y-1">
-                <div>
-                  <strong>Channel:</strong> bKash / Nagad / Visa / Mastercard
-                </div>
-                <div>
-                  <strong>Amount:</strong> ৳
-                  {sslSimulator.amount.toLocaleString('en-BD')} BDT
-                </div>
-              </div>
-              <div className="flex justify-end gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setSslSimulator(null)}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                  disabled={confirmSslIpnMutation.isPending}
-                  onClick={() =>
-                    confirmSslIpnMutation.mutate({
-                      tran_id: sslSimulator.tranId,
-                      val_id: `VAL-${Date.now()}`,
-                      amount: sslSimulator.amount,
-                      currency: 'BDT',
-                      status: 'VALID',
-                      value_a: user?.tenantId,
-                      value_b: sslSimulator.invoiceId,
-                    })
-                  }
-                >
-                  <CheckCircle2 className="h-4 w-4 mr-1.5" /> Authorize Sandbox
-                  Payment
-                </Button>
-              </div>
             </CardContent>
           </Card>
         </div>
